@@ -2,7 +2,7 @@
  * Adapters for a Claude artifact page (ADR-006). Each capability may be absent:
  * `capability()` resolves null and the door carries on without it.
  */
-import { MindError, type FactOverride, type GapEvent, type MindPort, type MindRequest, type Overlay, type StorePort } from "../core/index";
+import { makeTicket, MindError, type FactOverride, type GapEvent, type GapSize, type MindPort, type MindRequest, type Overlay, type Sizing, type StorePort, type Viewing, type WorkOrder, type WorkStage } from "../core/index";
 
 type SampleFn = (input: string, options?: { modelTier?: string; cache?: boolean }) => Promise<{ text: string; truncated: boolean }>;
 
@@ -81,17 +81,88 @@ const DOORS = ["company-site", "upwork-safe", "agent"];
 const STATUSES = ["draft", "approved", "retired"];
 const GRADES = ["prototype", "built-and-tested", "delivered-for-client"];
 
+const SIZES = ["small", "medium", "large"];
+const STAGES = ["queued", "building", "awaiting-tim", "ready", "declined"];
+
+const text = (value: unknown): string | null => (typeof value === "string" && value.length > 0 ? value : null);
+
+function asSizing(value: unknown): Sizing | null {
+  const v = value as { size?: unknown; demo?: unknown } | null;
+  if (!v || typeof v.size !== "string" || !SIZES.includes(v.size) || typeof v.demo !== "string") return null;
+  return { size: v.size as GapSize, demo: v.demo };
+}
+
 function asGap(data: Record<string, unknown> | undefined): GapEvent | null {
   if (!data) return null;
   const { id, kind, ask, door, at } = data;
   if (typeof id !== "string" || typeof ask !== "string" || typeof at !== "string") return null;
   if (typeof kind !== "string" || !GAP_KINDS.includes(kind) || typeof door !== "string" || !DOORS.includes(door)) return null;
-  return { id, ask, at, kind: kind as GapEvent["kind"], door: door as GapEvent["door"] };
+  const sizing = asSizing(data.sizing);
+  return {
+    id,
+    ask,
+    at,
+    kind: kind as GapEvent["kind"],
+    door: door as GapEvent["door"],
+    // Asks saved before tickets existed get theirs now: the code is made from the id.
+    ticket: text(data.ticket) ?? makeTicket(id),
+    sizing,
+    readyAt: sizing ? text(data.readyAt) : null,
+  };
 }
+
+function asViewing(data: Record<string, unknown> | undefined): Viewing | null {
+  const gapId = text(data?.gapId);
+  const ticket = text(data?.ticket);
+  const at = text(data?.at);
+  const bookedAt = text(data?.bookedAt);
+  return gapId && ticket && at && bookedAt ? { gapId, ticket, at, bookedAt } : null;
+}
+
+/** A demo link is only kept when it is a claude.ai page. Anything else the worker wrote is dropped. */
+function asDemoUrl(value: unknown): string | null {
+  return typeof value === "string" && /^https:\/\/claude\.ai\/[\w\-./]+$/.test(value) ? value : null;
+}
+
+function asWork(data: Record<string, unknown> | undefined): WorkOrder | null {
+  if (!data) return null;
+  const gapId = text(data.gapId);
+  const ticket = text(data.ticket);
+  const ask = text(data.ask);
+  const readyAt = text(data.readyAt);
+  const viewingAt = text(data.viewingAt);
+  const queuedAt = text(data.queuedAt);
+  const { size, stage, door } = data;
+  if (!gapId || !ticket || !ask || !readyAt || !viewingAt || !queuedAt) return null;
+  if (typeof size !== "string" || !SIZES.includes(size) || typeof stage !== "string" || !STAGES.includes(stage)) return null;
+  if (typeof door !== "string" || !DOORS.includes(door)) return null;
+  return {
+    gapId,
+    ticket,
+    ask,
+    readyAt,
+    viewingAt,
+    queuedAt,
+    demo: text(data.demo) ?? "",
+    size: size as GapSize,
+    stage: stage as WorkStage,
+    door: door as WorkOrder["door"],
+    admittedBy: data.admittedBy === "tim" ? "tim" : "filter",
+    startedAt: text(data.startedAt),
+    updatedAt: text(data.updatedAt) ?? queuedAt,
+    demoUrl: asDemoUrl(data.demoUrl),
+    note: text(data.note),
+  };
+}
+
+/** The pipeline worker's last check-in, kept beside the work orders. */
+export const WORKER_DOC = "_worker";
 
 /** Approvals and the gap outbox, kept in the artifact's database so Claude can read them later. */
 export class ArtifactStore implements StorePort {
   private overlay: Record<string, FactOverride> = {};
+  /** When the pipeline worker last checked in, as of the last listWork(). Null means never. */
+  workerSeen: string | null = null;
 
   constructor(private readonly db: Db) {}
 
@@ -102,6 +173,32 @@ export class ArtifactStore implements StorePort {
   async listGaps(): Promise<GapEvent[]> {
     const snapshot = await withLimit(this.db.collection("gaps").get());
     return snapshot.docs.map((doc) => asGap(doc.data())).filter((gap): gap is GapEvent => gap !== null);
+  }
+
+  async saveViewing(viewing: Viewing): Promise<void> {
+    await withLimit(this.db.doc(`viewings/${viewing.gapId}`).set({ ...viewing }));
+  }
+
+  async listViewings(): Promise<Viewing[]> {
+    const snapshot = await withLimit(this.db.collection("viewings").get());
+    return snapshot.docs.map((doc) => asViewing(doc.data())).filter((v): v is Viewing => v !== null);
+  }
+
+  async saveWork(order: WorkOrder): Promise<void> {
+    await withLimit(this.db.doc(`pipeline/${order.gapId}`).set({ ...order }));
+  }
+
+  async listWork(): Promise<WorkOrder[]> {
+    const snapshot = await withLimit(this.db.collection("pipeline").get());
+    this.workerSeen = null;
+    const orders: WorkOrder[] = [];
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      if (data && data.id === WORKER_DOC) this.workerSeen = text(data.lastRunAt);
+      const order = asWork(data);
+      if (order) orders.push(order);
+    }
+    return orders;
   }
 
   async loadOverlay(): Promise<Overlay> {

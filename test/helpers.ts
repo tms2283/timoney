@@ -23,6 +23,9 @@ export function draftJson(segments: Segment[], gap: { kind: string; ask: string 
 }
 
 export const READER_OK = '{"unsupported":[]}';
+export const SIZED_SMALL = '{"fit":true,"size":"small","demo":"A sample account synced one way into a test table."}';
+export const SIZED_LARGE = '{"fit":true,"size":"large","demo":"A two-way sync against a real sandbox org."}';
+export const NOT_FIT = '{"fit":false}';
 
 export function makeDeps(script: Array<string | Error>, overlay: Overlay = {}): { deps: EngineDeps; mind: ScriptedMind; store: MemoryStore } {
   const mind = new ScriptedMind(script);
@@ -37,6 +40,7 @@ export function makeDeps(script: Array<string | Error>, overlay: Overlay = {}): 
     character,
     now: () => new Date(Date.UTC(2026, 11, 15, 12, 0, 0) + (tick += 10)),
     newId: () => `gap-${(id += 1)}`,
+    timeZone: "America/New_York",
   };
   return { deps, mind, store };
 }

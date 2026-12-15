@@ -1,5 +1,5 @@
 /**
- * The company-site door, version 0.1 (blueprint slice S1). A view over the core:
+ * The company-site door (blueprint slice S1). A view over the core:
  * it renders GatedReply values and receipts, and owns no rules of its own.
  * Text from the model or from storage reaches the page as text nodes only.
  *
@@ -12,12 +12,17 @@ import rulebookJson from "../../../seed/rulebook.json";
 import { ArtifactMind, ArtifactStore, capability, type Dictation, type Tts } from "../../adapters/artifact";
 import {
   assertGated,
+  bookViewing,
+  dayPhrase,
   gapKindLabel,
   GRADES,
   Ledger,
+  makeWorkOrder,
   mergeGaps,
   newSession,
   openingReply,
+  pipelineReasonLabel,
+  pipelineVerdict,
   spokenText,
   takeTurn,
   type Character,
@@ -29,6 +34,8 @@ import {
   type GapEvent,
   type GatedReply,
   type Grade,
+  type Booking,
+  type Offer,
   type MindPort,
   type Overlay,
   type Receipt,
@@ -36,7 +43,10 @@ import {
   type Rulebook,
   type StorePort,
   type TurnStage,
+  type Viewing,
   type ViolationCode,
+  type WorkOrder,
+  type WorkStage,
 } from "../../core/index";
 
 const rulebook = rulebookJson as unknown as Rulebook;
@@ -57,6 +67,18 @@ class UnsavedStore implements StorePort {
   async saveOverride(): Promise<void> {
     throw new Error("Storage is not connected.");
   }
+  async saveViewing(): Promise<void> {
+    throw new Error("Storage is not connected.");
+  }
+  async listViewings(): Promise<Viewing[]> {
+    return [];
+  }
+  async saveWork(): Promise<void> {
+    throw new Error("Storage is not connected.");
+  }
+  async listWork(): Promise<WorkOrder[]> {
+    return [];
+  }
 }
 
 // ── State ────────────────────────────────────────────────────────────────
@@ -73,6 +95,11 @@ let mindState: "connecting" | "ready" | "absent" = "connecting";
 let session = newSession({ door: "company-site", register: "house", check: "rules+reader", opened: true });
 let gaps: GapEvent[] = [];
 const unsavedGaps: GapEvent[] = [];
+let viewings: Viewing[] = [];
+let work: WorkOrder[] = [];
+/** When the pipeline worker last checked in. Null means it never has. */
+let workerSeen: string | null = null;
+const TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 let busy = false;
 let tts: Tts | null = null;
 let dictation: Dictation | null = null;
@@ -211,9 +238,9 @@ function flashItem(turnIndex: number, claimNo: number): void {
   window.setTimeout(() => item.classList.remove("flash"), 1600);
 }
 
-function renderTurn(reply: GatedReply, turnIndex: number | null, asked: string | null): HTMLDivElement {
+function renderTurn(reply: GatedReply, turnIndex: number | null, asked: string | null, opening = false): HTMLDivElement {
   assertGated(reply);
-  const turn = h("div", { class: turnIndex === null ? "turn opening" : "turn" }, asked && h("p", { class: "asked" }, asked));
+  const turn = h("div", { class: opening ? "turn opening" : "turn" }, asked && h("p", { class: "asked" }, asked));
   let claimNo = 0;
   reply.lines.forEach((line, index) => {
     const p = h("p", { class: `said-line ${line.kind}` }, line.text);
@@ -228,8 +255,125 @@ function renderTurn(reply: GatedReply, turnIndex: number | null, asked: string |
     }
     if (line.kind === "promise" && !line.logged) p.classList.add("unlogged");
     turn.append(p);
+    if (line.kind === "promise" && line.offer) {
+      const stub = claimStub(line.offer);
+      if (stub) {
+        stub.style.setProperty("--i", String(index + 1));
+        turn.append(stub);
+      }
+    }
   });
   return turn;
+}
+
+// ── The claim ticket: an estimate he may act on, and times to come back ──
+
+const SLOT_HOURS = [10, 14, 19];
+const slotDay = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric" });
+const slotTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+const slotLabel = (at: Date): string => `${slotDay.format(at)} · ${slotTime.format(at)}`;
+
+/** The first few times, in the visitor's own clock, at or after the estimate. */
+function viewingSlots(readyAt: string): Date[] {
+  const ready = new Date(readyAt);
+  const out: Date[] = [];
+  for (let day = 0; out.length < 4 && day < 7; day += 1) {
+    for (const hour of SLOT_HOURS) {
+      const slot = new Date(ready.getFullYear(), ready.getMonth(), ready.getDate() + day, hour);
+      if (slot.getTime() >= ready.getTime() && out.length < 4) out.push(slot);
+    }
+  }
+  return out;
+}
+
+const findGap = (gapId: string): GapEvent | undefined => gaps.find((g) => g.id === gapId);
+
+function claimStub(offer: Offer): HTMLElement | null {
+  const gap = findGap(offer.gapId);
+  if (!gap) return null;
+  const slots = h("div", { class: "punches", role: "group", "aria-label": "Times to come back and see the demo" });
+  const foot = h("p", { class: "stub-foot" }, "No booking, no build. The ask stays on file either way.");
+  const stub = h(
+    "aside",
+    { class: "stub", "aria-label": `Claim ticket ${offer.ticket}` },
+    h("div", { class: "stub-head" }, h("span", {}, "Claim ticket"), h("strong", {}, offer.ticket)),
+    h("p", { class: "stub-ask" }, `“${gap.ask}”`),
+    h("p", { class: "stub-line" }, h("span", {}, "Bench estimate"), h("span", {}, dayPhrase(offer.readyAt, TIME_ZONE))),
+    h("p", { class: "stub-label" }, "Come back and see it"),
+    slots,
+    foot,
+  );
+  for (const at of viewingSlots(offer.readyAt)) {
+    const button = h("button", { type: "button", class: "punch", "aria-pressed": "false" }, slotLabel(at));
+    button.addEventListener("click", () => void book(gap, at, { stub, slots, foot, button }));
+    slots.append(button);
+  }
+  return stub;
+}
+
+async function book(gap: GapEvent, at: Date, ui: { stub: HTMLElement; slots: HTMLElement; foot: HTMLElement; button: HTMLButtonElement }): Promise<void> {
+  if (busy || ui.stub.dataset.booked) return;
+  busy = true;
+  tts?.stop();
+  renderStatus();
+  ui.button.setAttribute("aria-pressed", "true");
+  try {
+    const result = await bookViewing({ store, rulebook, now: () => new Date(), timeZone: TIME_ZONE }, gap, at);
+    if (result.viewing) {
+      const saved = result.viewing;
+      viewings = [...viewings.filter((v) => v.gapId !== saved.gapId), saved];
+      ui.stub.dataset.booked = result.order ? "bench" : "held";
+      for (const other of ui.slots.querySelectorAll("button")) other.disabled = true;
+      ui.foot.textContent = result.order ? "Booked. On the bench." : "Booked. Tim decides first.";
+      ui.stub.append(h("span", { class: "stamp" }, result.order ? "Booked" : "Held for Tim"));
+    } else {
+      ui.button.setAttribute("aria-pressed", "false");
+    }
+    if (result.order) {
+      const order = result.order;
+      work = [...work.filter((o) => o.gapId !== order.gapId), order];
+    }
+    const turn = renderTurn(result.reply, null, `Picked ${slotLabel(at)}`);
+    log.append(turn);
+    makeNow(turn);
+    watchStub(null);
+    bringToTop(turn);
+    printTicket(gap, at, result);
+    renderCounts();
+    renderTickets();
+    if (openSheetKind) openSheet(openSheetKind);
+    void speak(result.reply);
+  } catch (error) {
+    ui.button.setAttribute("aria-pressed", "false");
+    log.append(h("p", { class: "page-error" }, `That time could not be booked: ${error instanceof Error ? error.message : "unknown error"}`));
+  } finally {
+    busy = false;
+    renderStatus();
+  }
+}
+
+/** Puts a turn's first line at the top of the conversation, so a reply is read from its start. */
+function bringToTop(turn: HTMLElement): void {
+  log.scrollTop = Math.max(0, turn.offsetTop - log.offsetTop - 4);
+}
+
+const cue = byId<HTMLButtonElement>("cue");
+let cueWatch: IntersectionObserver | null = null;
+
+/** A long reply can push its claim ticket below the fold. The cue points to it until it is in view. */
+function watchStub(stub: HTMLElement | null): void {
+  cueWatch?.disconnect();
+  cueWatch = null;
+  cue.hidden = true;
+  if (!stub || !("IntersectionObserver" in window)) return;
+  cueWatch = new IntersectionObserver(
+    ([entry]) => {
+      cue.hidden = !entry || entry.intersectionRatio >= 0.6 || Boolean(stub.dataset.booked);
+    },
+    { root: log, threshold: [0, 0.6, 1] },
+  );
+  cueWatch.observe(stub);
+  cue.onclick = () => stub.scrollIntoView({ block: "end", behavior: "smooth" });
 }
 
 function makeNow(turn: HTMLElement): void {
@@ -251,7 +395,8 @@ const WHY: Record<ViolationCode, string> = {
   "number-not-in-fact": "changed a number",
   "unbacked-number": "a number with no fact behind it",
   "trust-word": "credential or guarantee wording with no fact behind it",
-  "cant-without-gap": "said no without classifying it",
+  "implies-cant": "implied Tim can't, which he never says",
+  "cant-without-gap": "said not built without writing the ask down",
   "contact-info": "contact details that are not allowed here",
   "price-not-allowed": "a price this door forbids",
   "promise-in-say": "a promise in his own words",
@@ -263,7 +408,8 @@ const STAGE_TEXT: Record<TurnStage, string> = {
   redrafting: "draft rejected, writing another",
   checking: "checking each line against the ledger",
   "second-reader": "second reader going over the free text",
-  "saving-gap": "putting the ask on the bench",
+  sizing: "bench evaluator sizing a demo",
+  "saving-gap": "writing the ask down",
 };
 const STAMP: Record<Receipt["outcome"], string> = { passed: "Checked", "passed-after-retry": "Corrected", fallback: "Withheld" };
 
@@ -338,8 +484,15 @@ function printSlip(turnIndex: number, reply: GatedReply, r: Receipt): void {
       h("p", { class: "label" }, "Gap"),
       h("div", {}, gapKindLabel(r.gap.kind)),
       h("div", { class: "soft" }, `“${r.gap.ask}”`),
-      check(r.gapLogged, r.gapLogged ? "saved to the bench" : "not saved, so no promise was made"),
+      check(r.gapLogged, r.gapLogged ? `written down · ticket ${r.gap.ticket}` : "not saved, so no promise was made"),
     );
+    if (r.gapLogged && r.gap.kind === "not_yet") {
+      slip.append(
+        r.gap.sizing && r.gap.readyAt
+          ? h("div", { class: "item" }, h("span", {}, "○"), h("div", {}, `sized ${r.gap.sizing.size} · demo est. ${dayPhrase(r.gap.readyAt, TIME_ZONE)}`, h("div", { class: "meta" }, "not on the bench until a time is booked")))
+          : h("div", { class: "item" }, h("span", {}, "○"), h("div", {}, "not sized, so no estimate was offered", h("div", { class: "meta" }, "tracked only"))),
+      );
+    }
   }
   const drafts = r.attempts.length;
   slip.append(h("div", { class: "total" }, h("span", {}, `${drafts} ${drafts === 1 ? "draft" : "drafts"} · ${seconds(r.msTotal)}`), h("span", { class: "stamp" }, STAMP[r.outcome])));
@@ -348,10 +501,64 @@ function printSlip(turnIndex: number, reply: GatedReply, r: Receipt): void {
   window.setTimeout(() => paper.scrollTo({ top: paper.scrollHeight, behavior: "smooth" }), 60);
 }
 
+/** A booking prints its own slip: what was booked, and whether the filter let it onto the bench. */
+function printTicket(gap: GapEvent, at: Date, result: Booking): void {
+  const slip = h("section", { class: "slip printing" });
+  const now = new Date();
+  slip.append(
+    rule(),
+    h("div", { class: "head" }, h("span", {}, `Ticket ${gap.ticket}`), h("span", {}, `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`)),
+    h("div", { class: "soft" }, `“${gap.ask}”`),
+    h("p", { class: "label" }, "Come-back time"),
+    h("div", {}, slotLabel(at)),
+    h("div", { class: "soft" }, gap.readyAt ? `demo est. ${dayPhrase(gap.readyAt, TIME_ZONE)}` : ""),
+    h("p", { class: "label" }, "Filter"),
+    check(result.viewing !== null, result.viewing ? "booking saved" : "booking not saved, so nothing was promised"),
+  );
+  if (result.viewing) {
+    slip.append(check(true, "somebody will come back to look"), check(true, "sized by the evaluator, real software work"));
+    slip.append(result.order ? check(true, "within the size Tim allows", "sent to the pipeline") : check(false, "large", "held for Tim, not sent to the pipeline"));
+  }
+  slip.append(h("div", { class: "total" }, h("span", {}, pipelineReasonLabel(result.verdict.reason).split(":")[0] ?? ""), h("span", { class: "stamp" }, result.order ? "Booked" : result.viewing ? "Held" : "Not saved")));
+  paper.append(slip);
+  settle(slip, "printing", 1700);
+  window.setTimeout(() => paper.scrollTo({ top: paper.scrollHeight, behavior: "smooth" }), 60);
+}
+
+// ── Tickets waiting: what a visitor sees when they come back ─────────────
+
+const STAGE_LABEL: Record<WorkStage, string> = {
+  queued: "on the bench, not started",
+  building: "being built",
+  "awaiting-tim": "built, waiting for Tim's approval",
+  ready: "ready to see",
+  declined: "Tim passed on this one",
+};
+
+function ticketStatus(viewing: Viewing): { text: string; order: WorkOrder | undefined } {
+  const order = work.find((o) => o.gapId === viewing.gapId);
+  const late = order && order.stage !== "ready" && order.stage !== "declined" && Date.now() > new Date(order.readyAt).getTime();
+  return { order, text: order ? `${STAGE_LABEL[order.stage]}${late ? " · running late" : ""}` : "waiting for Tim's go-ahead" };
+}
+
+const demoLink = (order: WorkOrder | undefined): HTMLAnchorElement | null =>
+  order?.stage === "ready" && order.demoUrl ? h("a", { href: order.demoUrl, target: "_blank", rel: "noopener noreferrer" }, "Open the demo") : null;
+
+function renderTickets(): void {
+  const host = byId("tickets");
+  const booked = [...viewings].sort((a, b) => a.at.localeCompare(b.at)).slice(-3);
+  host.hidden = booked.length === 0;
+  host.replaceChildren(h("p", { class: "label" }, "Tickets waiting"));
+  for (const viewing of booked) {
+    const status = ticketStatus(viewing);
+    host.append(h("p", { class: "ticket-row" }, h("strong", {}, viewing.ticket), h("span", {}, slotLabel(new Date(viewing.at))), h("span", { class: status.order?.stage === "ready" ? "ok" : "" }, status.text), demoLink(status.order)));
+  }
+}
+
 // ── Conversation ─────────────────────────────────────────────────────────
 
 function resetConversation(): void {
-  const opening = renderTurn(openingReply(rulebook), null, null);
+  const opening = renderTurn(openingReply(rulebook), null, null, true);
   log.replaceChildren(opening);
   makeNow(opening);
   app.dataset.phase = "rest";
@@ -380,6 +587,7 @@ async function send(text: string): Promise<void> {
   }
   busy = true;
   tts?.stop();
+  watchStub(null);
   app.dataset.phase = "live";
   byId("starters").hidden = true;
   sayBox.value = "";
@@ -402,6 +610,7 @@ async function send(text: string): Promise<void> {
         character,
         now: () => new Date(),
         newId: () => (crypto.randomUUID ? crypto.randomUUID() : `gap-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
+        timeZone: TIME_ZONE,
         onStage: (stage) => showLive(STAGE_TEXT[stage]),
       },
       session,
@@ -414,7 +623,8 @@ async function send(text: string): Promise<void> {
     const turn = renderTurn(reply, turnIndex, message);
     asked.replaceWith(turn);
     makeNow(turn);
-    turn.scrollIntoView({ block: "start", behavior: "smooth" });
+    bringToTop(turn);
+    watchStub(turn.querySelector<HTMLElement>(".stub"));
     printSlip(turnIndex, reply, receipt);
     renderCounts();
     if (openSheetKind) openSheet(openSheetKind);
@@ -494,20 +704,93 @@ function ledgerBody(flashId?: string): Node[] {
   return nodes;
 }
 
+const STAGE_CHIP: Record<WorkStage, string> = { queued: "draft", building: "draft", "awaiting-tim": "draft", ready: "approved", declined: "retired" };
+
+async function changeWork(order: WorkOrder): Promise<void> {
+  try {
+    await store.saveWork(order);
+    work = [...work.filter((o) => o.gapId !== order.gapId), order];
+  } catch {
+    const note = document.getElementById("bench-note");
+    if (note) note.textContent = "That change could not be saved.";
+    return;
+  }
+  renderTickets();
+  openSheet("bench");
+}
+
+function action(label: string, run: () => void): HTMLButtonElement {
+  const button = h("button", { type: "button", class: "act" }, label);
+  button.addEventListener("click", run);
+  return button;
+}
+
 function benchBody(): Node[] {
-  const entries = mergeGaps(gaps);
+  const policy = rulebook.bench;
+  const seen = workerSeen ? `The pipeline worker last checked in ${dayPhrase(workerSeen, TIME_ZONE)} at ${slotTime.format(new Date(workerSeen))}.` : "The pipeline worker has not checked in yet.";
   const nodes: Node[] = [
-    h("p", { class: "hint" }, "Each time he has to say something is not built, the ask lands here in his own words, with contact details stripped and similar asks merged. This is the list Claude will pull from to plan and build prototypes for your approval. That pickup is the next slice and is not switched on."),
+    h("p", { class: "hint" }, `Every ask he could not answer from the ledger is written down here, in his own words, with contact details stripped. Asking is not enough to get something built. An ask becomes a work order only when the visitor books a time to come back, the evaluator could size it as real software work, and it is not ${policy.holdForTim.join(" or ")}. Those wait for you. The pipeline starts at most ${policy.maxBuildsPerDay} builds a day.`),
+    h("p", { class: "hint", id: "bench-note" }, seen),
   ];
-  if (entries.length + unsavedGaps.length === 0) nodes.push(h("p", { class: "statement" }, "Nothing yet. Ask him for something Tim has not built."));
-  for (const entry of entries) {
+
+  const orders = [...work].sort((a, b) => a.viewingAt.localeCompare(b.viewingAt));
+  nodes.push(h("p", { class: "topic" }, `On the bench · ${orders.length}`));
+  if (orders.length === 0) nodes.push(h("p", { class: "small-note" }, "Nothing has been booked and admitted yet."));
+  for (const order of orders) {
+    const now = new Date().toISOString();
+    const link = order.demoUrl ? h("a", { href: order.demoUrl, target: "_blank", rel: "noopener noreferrer", class: "act" }, "Open the demo") : null;
     nodes.push(
       h(
         "div",
         { class: "fact" },
-        h("div", { class: "chips" }, h("span", { class: "chip approved" }, `asked ${entry.count}×`), h("span", { class: "chip" }, entry.kind.replace(/_/g, " "))),
+        h("div", { class: "chips" }, h("span", { class: "chip" }, order.ticket), h("span", { class: `chip ${STAGE_CHIP[order.stage]}` }, STAGE_LABEL[order.stage]), h("span", { class: "chip" }, order.size), order.admittedBy === "tim" && h("span", { class: "chip" }, "sent by you")),
+        h("p", { class: "statement" }, order.ask),
+        order.demo && h("p", { class: "small" }, `Demo: ${order.demo}`),
+        h("p", { class: "small" }, `est. ${dayPhrase(order.readyAt, TIME_ZONE)} · viewing ${slotLabel(new Date(order.viewingAt))}`),
+        order.note && h("p", { class: "small" }, `Worker's note: ${order.note}`),
+        h(
+          "div",
+          { class: "controls" },
+          link,
+          order.stage === "awaiting-tim" && action("Approve for viewing", () => void changeWork({ ...order, stage: "ready", updatedAt: now })),
+          order.stage !== "declined" && order.stage !== "ready" && action("Decline", () => void changeWork({ ...order, stage: "declined", updatedAt: now })),
+        ),
+      ),
+    );
+  }
+
+  const held = viewings.filter((v) => !work.some((o) => o.gapId === v.gapId));
+  if (held.length > 0) nodes.push(h("p", { class: "topic" }, `Booked, waiting for you · ${held.length}`));
+  for (const viewing of held) {
+    const gap = findGap(viewing.gapId);
+    if (!gap) continue;
+    const verdict = pipelineVerdict(gap, viewing, policy);
+    nodes.push(
+      h(
+        "div",
+        { class: "fact" },
+        h("div", { class: "chips" }, h("span", { class: "chip" }, gap.ticket), gap.sizing && h("span", { class: "chip draft" }, gap.sizing.size)),
+        h("p", { class: "statement" }, gap.ask),
+        gap.sizing && h("p", { class: "small" }, `Demo: ${gap.sizing.demo}`),
+        h("p", { class: "small" }, `${pipelineReasonLabel(verdict.reason)} · viewing ${slotLabel(new Date(viewing.at))}`),
+        gap.sizing && gap.readyAt ? h("div", { class: "controls" }, action("Send to the pipeline", () => void changeWork(makeWorkOrder(gap, viewing, "tim", new Date())))) : null,
+      ),
+    );
+  }
+
+  const bookedIds = new Set(viewings.map((v) => v.gapId));
+  const entries = mergeGaps(gaps.filter((g) => !bookedIds.has(g.id)));
+  nodes.push(h("p", { class: "topic" }, `Asked, not booked · ${entries.length + unsavedGaps.length}`));
+  if (entries.length + unsavedGaps.length === 0) nodes.push(h("p", { class: "small-note" }, "Nothing here. Ask him for something Tim has not built."));
+  for (const entry of entries) {
+    const sized = gaps.find((g) => g.id === entry.eventIds[0])?.sizing;
+    nodes.push(
+      h(
+        "div",
+        { class: "fact" },
+        h("div", { class: "chips" }, h("span", { class: "chip approved" }, `asked ${entry.count}×`), h("span", { class: "chip" }, entry.kind.replace(/_/g, " ")), sized && h("span", { class: "chip" }, sized.size)),
         h("p", { class: "statement" }, entry.ask),
-        h("p", { class: "small" }, `${gapKindLabel(entry.kind)} · ${entry.doors.join(", ")} · first asked ${entry.firstAt.slice(0, 10)}`),
+        h("p", { class: "small" }, `${gapKindLabel(entry.kind)} · ${entry.doors.join(", ")} · first asked ${entry.firstAt.slice(0, 10)} · tracked only`),
       ),
     );
   }
@@ -622,6 +905,9 @@ function connect(): void {
       try {
         overlay = { ...(await real.loadOverlay()), ...overlay };
         gaps = await real.listGaps();
+        viewings = await real.listViewings();
+        work = await real.listWork();
+        workerSeen = real.workerSeen;
         store = real;
         storage = "saved";
         ledger = Ledger.from(seedFacts, overlay);
@@ -630,6 +916,7 @@ function connect(): void {
       }
     }
     renderCounts();
+    renderTickets();
     if (openSheetKind) openSheet(openSheetKind);
   });
   void capability<Tts>("tts").then((found) => {

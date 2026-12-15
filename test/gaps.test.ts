@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { benchBrief, makeGapEvent, mergeGaps, sanitiseAsk, type GapEvent } from "../src/core/index";
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 15, 12, n)).toISOString();
-const ev = (id: string, kind: GapEvent["kind"], ask: string, n: number, door: GapEvent["door"] = "company-site"): GapEvent => ({ id, kind, ask, door, at: at(n) });
+const ev = (id: string, kind: GapEvent["kind"], ask: string, n: number, door: GapEvent["door"] = "company-site"): GapEvent => ({ id, kind, ask, door, at: at(n), ticket: `TM-${id}`, sizing: null, readyAt: null });
 
 describe("gaps", () => {
   it("strips contact details and markup from an ask", () => {

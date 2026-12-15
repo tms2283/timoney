@@ -2,12 +2,13 @@
  * The turn engine. The only code that calls the mind, and the only route from
  * a visitor's words to a GatedReply.
  */
-import { makeGapEvent } from "./gaps";
+import { estimateReady, parseSizing } from "./bench";
+import { makeGapEvent, sanitiseAsk } from "./gaps";
 import { checkDraft, fallbackReply, sealReply, spokenText, type Approved, type GatedReply, type Violation } from "./gate";
 import type { Ledger } from "./ledger";
-import { buildDraftPrompt, buildSecondReaderPrompt, parseSecondReader } from "./prompt";
+import { buildDraftPrompt, buildSecondReaderPrompt, buildSizingPrompt, parseSecondReader } from "./prompt";
 import { parseDraft } from "./reply";
-import { MindError, type Character, type DoorId, type Fact, type GapEvent, type MindPort, type Register, type Rulebook, type StorePort } from "./types";
+import { MindError, type Character, type DoorId, type Fact, type GapEvent, type MindPort, type Register, type Rulebook, type Sizing, type StorePort } from "./types";
 
 /** "rules" is strict and needs one model call. "rules+reader" adds a second model that reads the free text. */
 export type CheckMode = "rules" | "rules+reader";
@@ -49,7 +50,7 @@ export interface SessionState {
 }
 
 /** Where a turn is, for doors that show the work as it happens. */
-export type TurnStage = "drafting" | "redrafting" | "checking" | "second-reader" | "saving-gap";
+export type TurnStage = "drafting" | "redrafting" | "checking" | "second-reader" | "sizing" | "saving-gap";
 
 export interface EngineDeps {
   readonly mind: MindPort;
@@ -59,6 +60,8 @@ export interface EngineDeps {
   readonly character: Character;
   readonly now: () => Date;
   readonly newId: () => string;
+  /** IANA zone the visitor reads dates in. UTC when the door does not know. */
+  readonly timeZone?: string;
   /** Called as the turn moves on. Has no effect on the result. */
   readonly onStage?: (stage: TurnStage) => void;
 }
@@ -87,10 +90,28 @@ async function secondRead(deps: EngineDeps, approved: Approved): Promise<ReaderV
   }
 }
 
+/** Asks the bench evaluator how big a demo would be. Null means no estimate, for any reason. */
+async function sizeAsk(deps: EngineDeps, ask: string): Promise<Sizing | null> {
+  try {
+    const parsed = parseSizing(await deps.mind.complete({ ...buildSizingPrompt(ask), tier: "quick" }), sanitiseAsk);
+    return parsed.ok ? parsed.value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Every ask is written down, sized or not. Only the write decides whether he may say so. */
 async function logGap(deps: EngineDeps, approved: Approved, door: DoorId): Promise<{ gap: GapEvent | null; logged: boolean }> {
   if (!approved.gap) return { gap: null, logged: false };
-  const gap = makeGapEvent(approved.gap, door, deps.now(), deps.newId());
-  if (!gap) return { gap: null, logged: false };
+  const noted = makeGapEvent(approved.gap, door, deps.now(), deps.newId());
+  if (!noted) return { gap: null, logged: false };
+  let gap = noted;
+  if (noted.kind === "not_yet" && deps.rulebook.bench.pipelineOn) {
+    deps.onStage?.("sizing");
+    const sizing = await sizeAsk(deps, noted.ask);
+    if (sizing) gap = { ...noted, sizing, readyAt: estimateReady(deps.now(), sizing.size, deps.rulebook.bench) };
+  }
+  deps.onStage?.("saving-gap");
   try {
     await deps.store.appendGap(gap);
     return { gap, logged: true };
@@ -174,12 +195,11 @@ export async function takeTurn(deps: EngineDeps, state: SessionState, visitorInp
       secondReader = readerFlagged ? "flagged-then-fixed" : "passed";
     }
 
-    // The promise line depends on whether the note was really saved (ADR-004).
-    if (outcome.approved.gap) deps.onStage?.("saving-gap");
+    // The line that follows depends on whether the note was really saved (ADR-004).
     const { gap, logged } = await logGap(deps, outcome.approved, state.door);
     record({});
     sealed = {
-      reply: sealReply(outcome.approved, { rulebook: deps.rulebook, opening, gapLogged: logged }),
+      reply: sealReply(outcome.approved, { rulebook: deps.rulebook, opening, gap, gapLogged: logged, timeZone: deps.timeZone ?? "UTC" }),
       cited: outcome.approved.citedFactIds,
       gap,
       gapLogged: logged,

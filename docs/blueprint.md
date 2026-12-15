@@ -128,7 +128,7 @@ everything but the gate.
 sentence in Timoney's words with contact details stripped. Merging happens on read.
 
 **Ports.** `MindPort.complete({system, user, tier}) -> string` and
-`StorePort.{appendGap, listGaps, loadOverlay, saveOverride}`. Narrow on purpose: a new
+`StorePort.{appendGap, listGaps, saveViewing, listViewings, saveWork, listWork, loadOverlay, saveOverride}`. Narrow on purpose: a new
 model or store is one small file.
 
 Gate checks, in order. Hard checks always reject. Soft flags reject only when there is no second reader.
@@ -139,7 +139,8 @@ Gate checks, in order. Hard checks always reject. Soft flags reject only when th
 | number-not-in-fact | hard | Every number in a claim appears in the fact's statement or limits. |
 | unbacked-number | hard | A `say` holds no digits, percentages or money, except numbers the visitor just said. |
 | trust-word | hard | A `say` holds no certification, award, guarantee, client-list or track-record wording. |
-| cant-without-gap | hard | A `say` that tells the visitor Tim can't or hasn't must come with a classified gap. |
+| implies-cant | hard | Nothing he says may state or imply that Tim cannot do something, gap or no gap (ADR-010). |
+| cant-without-gap | hard | A `say` that tells the visitor Tim has not built or does not do something must come with a classified gap. |
 | contact-info, price-not-allowed | hard | Door rules: no contact details or links on the Upwork-safe door; no prices where the door forbids them. |
 | assertion-about-tim | soft | Subject-and-verb statements about Tim in a `say` go to the second reader, or are rejected if there is none. |
 | second reader | hard | A quick model reads the free text against the cited facts and lists anything unsupported. If it cannot be reached, the reply is rejected. |
@@ -211,7 +212,7 @@ passed a reply.
 | Rule 5, door rules absolute | `gate.checkDraft` door checks | `DoorRules` | 003 |
 | Rule 7, Tim approves what is true | overlay in `ledger.from`, approvals in the door | `FactOverride` | 007 |
 | The bench: catch, track | `core/gaps.ts`, `session.takeTurn` | `GapEvent`, `GapEntry` | 005 |
-| The bench: forward, build, review | S3 (not built) | `benchBrief` | 005 |
+| The bench: track every ask, estimate, book, filter, build, review | S3 (core, door and scheduled worker built; no real build completed yet) | `bench.ts`, `pipelineVerdict`, `bookViewing`, `bench/WORKER.md` | 005, 010 |
 | Act 2, how I did that | `Receipt`, receipt panel | `Receipt` | 003 |
 | Act 3, the dial | register in `prompt.ts`, door control | `Register` | 002 |
 | Mind, voice, face replaceable | `MindPort`, adapters | ports | 001, 008 |

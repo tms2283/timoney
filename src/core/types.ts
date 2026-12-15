@@ -18,6 +18,13 @@ export type Register = (typeof REGISTERS)[number];
 export const GAP_KINDS = ["not_yet", "not_now", "not_his_line"] as const;
 export type GapKind = (typeof GAP_KINDS)[number];
 
+export const GAP_SIZES = ["small", "medium", "large"] as const;
+export type GapSize = (typeof GAP_SIZES)[number];
+
+/** Where a work order is on the bench. Only "ready" is ever shown to a visitor as a demo. */
+export const WORK_STAGES = ["queued", "building", "awaiting-tim", "ready", "declined"] as const;
+export type WorkStage = (typeof WORK_STAGES)[number];
+
 export const EVIDENCE_KINDS = ["public-profile", "repository", "test-run", "live-check", "document"] as const;
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
 
@@ -62,11 +69,27 @@ export interface DoorRules {
   readonly brief: string;
 }
 
-/** Lines that carry a commitment. The model never writes these (ADR-004). */
+/**
+ * Lines that carry a commitment. The model never writes these (ADR-004).
+ * Words in {braces} are filled in by code: {eta}, {date}, {ticket}, {when}.
+ */
 export interface FixedLines {
   readonly disclosure: string;
-  readonly checkBack: Readonly<Record<GapKind, string>>;
+  readonly gap: {
+    /** Not built yet, sized, and the pipeline is on: gives the estimate and offers a time to come back. */
+    readonly notYetOffer: string;
+    /** Not built yet, with no estimate to give. The ask is still written down. */
+    readonly notYetTracked: string;
+    readonly notNow: string;
+    readonly notHisLine: string;
+  };
   readonly gapNotLogged: string;
+  /** Spoken after a visitor picks a time to come back (ADR-010). */
+  readonly viewing: {
+    readonly booked: string;
+    readonly bookedHeld: string;
+    readonly notSaved: string;
+  };
   /** Added to a prototype-grade claim that does not already say so. */
   readonly prototypeNote: string;
   /** Spoken once after a reply that used draft facts. */
@@ -75,9 +98,24 @@ export interface FixedLines {
   readonly mindDown: string;
 }
 
+/** Tim's settings for the prototyping bench (ADR-010). */
+export interface BenchPolicy {
+  /** Off: asks are still written down, but no estimate is given and nothing is offered. */
+  readonly pipelineOn: boolean;
+  /** Days from the ask to a demo prototype, by size. */
+  readonly etaDays: Readonly<Record<GapSize, number>>;
+  /** Sizes that wait for Tim's go-ahead even after a visitor books. */
+  readonly holdForTim: readonly GapSize[];
+  /** The most prototypes the pipeline may start in one day. */
+  readonly maxBuildsPerDay: number;
+  /** How long after the estimate a visitor may book a viewing. */
+  readonly viewingWindowDays: number;
+}
+
 export interface Rulebook {
   readonly doors: Readonly<Record<DoorId, DoorRules>>;
   readonly lines: FixedLines;
+  readonly bench: BenchPolicy;
 }
 
 export interface RegisterSpec {
@@ -111,6 +149,14 @@ export interface Draft {
   readonly gap: GapNote | null;
 }
 
+/** The bench evaluator's read of an ask. Its text is for the bench and is never spoken. */
+export interface Sizing {
+  readonly size: GapSize;
+  /** One sentence: the smallest demo that would show the ask working. */
+  readonly demo: string;
+}
+
+/** Every ask he could not answer from the ledger. All of them are kept. */
 export interface GapEvent {
   readonly id: string;
   readonly kind: GapKind;
@@ -118,6 +164,42 @@ export interface GapEvent {
   readonly door: DoorId;
   /** ISO timestamp. */
   readonly at: string;
+  /** Short code the visitor quotes when they come back. */
+  readonly ticket: string;
+  /** Null when there is no estimate: the ask is tracked and nothing is offered. */
+  readonly sizing: Sizing | null;
+  /** ISO timestamp a demo is estimated to be ready, or null. */
+  readonly readyAt: string | null;
+}
+
+/** A visitor's commitment to come back and look. The only thing that can open the pipeline. */
+export interface Viewing {
+  readonly gapId: string;
+  readonly ticket: string;
+  /** ISO timestamp of the viewing. */
+  readonly at: string;
+  readonly bookedAt: string;
+}
+
+/** What the pipeline worker receives. Asks that were never booked never become one. */
+export interface WorkOrder {
+  readonly gapId: string;
+  readonly ticket: string;
+  readonly ask: string;
+  readonly demo: string;
+  readonly size: GapSize;
+  readonly door: DoorId;
+  readonly readyAt: string;
+  readonly viewingAt: string;
+  readonly stage: WorkStage;
+  /** "filter": passed every rule. "tim": Tim sent it through himself. */
+  readonly admittedBy: "filter" | "tim";
+  readonly queuedAt: string;
+  /** Set by the pipeline when a build starts. Used for the daily cap. */
+  readonly startedAt: string | null;
+  readonly updatedAt: string;
+  readonly demoUrl: string | null;
+  readonly note: string | null;
 }
 
 export type Result<T, E> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
@@ -152,6 +234,11 @@ export interface MindPort {
 export interface StorePort {
   appendGap(event: GapEvent): Promise<void>;
   listGaps(): Promise<GapEvent[]>;
+  saveViewing(viewing: Viewing): Promise<void>;
+  listViewings(): Promise<Viewing[]>;
+  /** Creates or replaces a work order. The pipeline's inbox holds nothing else. */
+  saveWork(order: WorkOrder): Promise<void>;
+  listWork(): Promise<WorkOrder[]>;
   loadOverlay(): Promise<Overlay>;
   saveOverride(factId: string, override: FactOverride): Promise<void>;
 }

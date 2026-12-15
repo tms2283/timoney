@@ -31,6 +31,8 @@
     <section class="talk" aria-label="Conversation">
       <canvas id="orb" class="orb" width="400" height="400" data-state="idle" aria-hidden="true"></canvas>
       <div id="log" class="log" aria-live="polite"></div>
+      <button type="button" id="cue" class="cue" hidden>Your claim ticket <span aria-hidden="true">↓</span></button>
+      <div id="tickets" class="tickets" hidden aria-label="Tickets waiting"></div>
       <div id="starters" class="starters" aria-label="Ways to start"></div>
       <div class="dock">
         <div class="dial" id="dial" role="radiogroup" aria-label="How he sounds"></div>
@@ -70,7 +72,7 @@
         <option value="glassy">Glassy</option>
       </select>
     </div>
-    <p class="fine">Version 0.1. One door of several, a stand-in voice and a stand-in face. His own are still to come.</p>
+    <p class="fine">Version 0.3. One door of several, a stand-in voice and a stand-in face. His own are still to come.</p>
   </div>
 
   <div id="sheet" class="sheet" hidden role="dialog" aria-labelledby="sheet-title">

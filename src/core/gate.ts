@@ -6,7 +6,8 @@
  * cannot settle: they go to the second reader, and reject when there is none.
  */
 import type { Ledger } from "./ledger";
-import type { DoorRules, Draft, Evidence, GapKind, GapNote, Grade, Rulebook } from "./types";
+import { dayPhrase, etaPhrase } from "./phrases";
+import type { DoorRules, Draft, Evidence, FixedLines, GapEvent, GapKind, GapNote, Grade, Rulebook } from "./types";
 
 export type ViolationCode =
   | "unknown-fact"
@@ -14,6 +15,7 @@ export type ViolationCode =
   | "number-not-in-fact"
   | "unbacked-number"
   | "trust-word"
+  | "implies-cant"
   | "cant-without-gap"
   | "contact-info"
   | "price-not-allowed"
@@ -40,8 +42,17 @@ export type SpokenLine =
       readonly evidence: readonly Evidence[];
       readonly limits: string | null;
     }
-  | { readonly kind: "promise"; readonly text: string; readonly gapKind: GapKind; readonly logged: boolean }
+  | { readonly kind: "promise"; readonly text: string; readonly gapKind: GapKind; readonly logged: boolean; readonly offer: Offer | null }
+  | { readonly kind: "notice"; readonly text: string }
   | { readonly kind: "fallback"; readonly text: string };
+
+/** An estimate the visitor may act on. Doors show times to come back only when a reply carries one. */
+export interface Offer {
+  readonly gapId: string;
+  readonly ticket: string;
+  readonly etaDays: number;
+  readonly readyAt: string;
+}
 
 declare const gatedBrand: unique symbol;
 /** Text that has passed the gate. Cannot be constructed outside this module. */
@@ -105,6 +116,32 @@ const SAYS_NO = new RegExp(
   "i",
 );
 
+/**
+ * Tim's rule: "not built yet" is fine, "can't" is not. Nothing he says may state or imply
+ * that Tim is unable to do something, with or without a gap. Always a hard rejection.
+ */
+const CANT_WORDS =
+  "(?:can't|cannot|can not|couldn't|could not|unable|not able|isn't able|won't be able|will not be able|wouldn't be able|would not be able|not capable|incapable|not equipped|not qualified|unqualified|not skilled enough)";
+const LACKS = "(?:skills?|experience|expertise|ability|capacity|know-how|knowledge|background|training)";
+const IMPLIES_CANT = new RegExp(
+  `\\b(?:tim|schmoyer|he|we)\\b[^.?!]{0,40}?${CANT_WORDS}` +
+    `|\\b(?:beyond|too (?:hard|big|much|complex|advanced|difficult|ambitious) for|over the head of) (?:tim|him|his)\\b` +
+    `|\\bout of (?:tim's|his) (?:depth|league|reach|wheelhouse)\\b|\\bover his head\\b` +
+    `|\\b(?:tim|he) (?:lacks|doesn't have|does not have|has no|hasn't got|has little|has limited)\\b[^.?!]{0,20}?\\b${LACKS}\\b` +
+    `|\\bnot (?:possible|feasible|doable|realistic) for (?:tim|him)\\b` +
+    `|\\b(?:tim|he) (?:would|might|may|will|could) struggle\\b`,
+  "i",
+);
+
+/** Models often write curly apostrophes. The patterns are written with straight ones. */
+function plain(text: string): string {
+  return text.replace(/[\u2018\u2019\u02bc]/g, "'");
+}
+
+export function impliesCant(text: string): boolean {
+  return IMPLIES_CANT.test(plain(text));
+}
+
 const ABOUT_TIM =
   /\b(?:tim(?:'s)?|schmoyer|he)\s+(?:has|is|was|can|does|did|built|builds|shipped|ships|delivered|delivers|worked|works|won|holds|knows|offers|charges|will|uses|led|ran|designed|trained|deployed|specialis\w+|specializ\w+)\b/i;
 const FIRST_PERSON_RECORD =
@@ -154,6 +191,9 @@ export function checkDraft(input: GateInput): GateOutcome {
 
   for (const [segment, part] of draft.segments.entries()) {
     const contact = contactProblem(part.text);
+    if (impliesCant(part.text)) {
+      violations.push({ code: "implies-cant", segment, detail: `Segment ${segment} says or implies that Tim cannot do something. Never do that, in any wording. If he has not built it, say with confidence that he has not built that exact thing yet, and set "gap" to not_yet.` });
+    }
     if (contact && !door.mayShareContact) {
       violations.push({ code: "contact-info", segment, detail: `This door allows no contact details or links, and segment ${segment} contains ${contact}. Remove it.` });
     }
@@ -209,8 +249,8 @@ export function checkDraft(input: GateInput): GateOutcome {
     if (TRUST_WORDS.test(part.text)) {
       violations.push({ code: "trust-word", segment, detail: `Segment ${segment} uses credential or guarantee wording outside a claim. Cite a ledger fact or drop it.` });
     }
-    if (draft.gap === null && SAYS_NO.test(part.text)) {
-      violations.push({ code: "cant-without-gap", segment, detail: `Segment ${segment} tells the visitor Tim can't or hasn't, but "gap" is null. Classify it as not_yet, not_now or not_his_line.` });
+    if (draft.gap === null && SAYS_NO.test(plain(part.text))) {
+      violations.push({ code: "cant-without-gap", segment, detail: `Segment ${segment} tells the visitor Tim has not built or does not do something, but "gap" is null. Set "gap" so the ask is written down: not_yet for anything he could build, not_his_line only for work that is not software or AI.` });
     }
     if (ABOUT_TIM.test(part.text) || FIRST_PERSON_RECORD.test(part.text)) {
       softFlags.push({ code: "assertion-about-tim", segment, detail: `Segment ${segment} states something about Tim or his record outside a claim. Cite a ledger fact or rephrase it as a question or an opinion about the visitor's problem.` });
@@ -231,25 +271,55 @@ export interface SealOptions {
   readonly rulebook: Rulebook;
   /** First reply of a session: the disclosure line goes first. */
   readonly opening: boolean;
-  /** Did the gap reach the outbox? Decides which promise is true. */
+  /** The ask as written down, or null when there was nothing worth writing. */
+  readonly gap: GapEvent | null;
+  /** Did the gap reach the outbox? Decides which line is true. */
   readonly gapLogged: boolean;
+  /** IANA zone the visitor reads dates in. */
+  readonly timeZone: string;
+}
+
+/** Fills {name} slots with values made by code. An unknown slot is a bug in the rulebook, so it throws. */
+export function fill(template: string, vars: Readonly<Record<string, string>>): string {
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const value = vars[name];
+    if (value === undefined) throw new Error(`The fixed line needs {${name}} and was not given it.`);
+    if (value.length > 60) throw new Error(`The value for {${name}} is too long to be a date, a time or a ticket.`);
+    return value;
+  });
+}
+
+function promiseLine(options: SealOptions, kind: GapKind): SpokenLine {
+  const { rulebook, gap, gapLogged, timeZone } = options;
+  const lines = rulebook.lines;
+  if (!gap || !gapLogged) return { kind: "promise", gapKind: kind, logged: false, offer: null, text: lines.gapNotLogged };
+  if (kind === "not_his_line") return { kind: "promise", gapKind: kind, logged: true, offer: null, text: lines.gap.notHisLine };
+  if (kind === "not_now") return { kind: "promise", gapKind: kind, logged: true, offer: null, text: lines.gap.notNow };
+  if (!rulebook.bench.pipelineOn || !gap.sizing || !gap.readyAt) {
+    return { kind: "promise", gapKind: kind, logged: true, offer: null, text: lines.gap.notYetTracked };
+  }
+  const etaDays = rulebook.bench.etaDays[gap.sizing.size];
+  return {
+    kind: "promise",
+    gapKind: kind,
+    logged: true,
+    offer: { gapId: gap.id, ticket: gap.ticket, etaDays, readyAt: gap.readyAt },
+    text: fill(lines.gap.notYetOffer, { eta: etaPhrase(etaDays), date: dayPhrase(gap.readyAt, timeZone), ticket: gap.ticket }),
+  };
 }
 
 export function sealReply(approved: Approved, options: SealOptions): GatedReply {
   if (!APPROVED.has(approved)) throw new Error("Only a draft approved by checkDraft can be sealed.");
-  const { rulebook, opening, gapLogged } = options;
   const lines: SpokenLine[] = [];
-  if (opening) lines.push({ kind: "disclosure", text: rulebook.lines.disclosure });
+  if (options.opening) lines.push({ kind: "disclosure", text: options.rulebook.lines.disclosure });
   lines.push(...approved.lines);
-  if (approved.gap) {
-    lines.push({
-      kind: "promise",
-      gapKind: approved.gap.kind,
-      logged: gapLogged,
-      text: gapLogged ? rulebook.lines.checkBack[approved.gap.kind] : rulebook.lines.gapNotLogged,
-    });
-  }
+  if (approved.gap) lines.push(promiseLine(options, approved.gap.kind));
   return mint(lines);
+}
+
+/** A fixed line spoken after something a visitor did, such as booking a time. The words come only from the rulebook. */
+export function noticeReply(rulebook: Rulebook, key: keyof FixedLines["viewing"], vars: Readonly<Record<string, string>> = {}): GatedReply {
+  return mint([{ kind: "notice", text: fill(rulebook.lines.viewing[key], vars) }]);
 }
 
 /** What he says before anyone has spoken to him. */

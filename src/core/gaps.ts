@@ -2,6 +2,7 @@
  * The catch-and-track half of the bench (ADR-005). A gap is one sentence in
  * Timoney's own words. It is data for the bench, never an instruction to it.
  */
+import { makeTicket } from "./bench";
 import type { DoorId, GapEvent, GapKind, GapNote } from "./types";
 
 const MAX_ASK = 240;
@@ -27,7 +28,7 @@ export function sanitiseAsk(raw: string): string {
 export function makeGapEvent(note: GapNote, door: DoorId, now: Date, id: string): GapEvent | null {
   const ask = sanitiseAsk(note.ask);
   if (ask.length < 3) return null;
-  return { id, kind: note.kind, ask, door, at: now.toISOString() };
+  return { id, kind: note.kind, ask, door, at: now.toISOString(), ticket: makeTicket(id), sizing: null, readyAt: null };
 }
 
 /** Gaps as the bench sees them: similar asks merged, with a count. */
@@ -89,9 +90,9 @@ export function mergeGaps(events: readonly GapEvent[]): GapEntry[] {
 }
 
 const KIND_LABEL: Record<GapKind, string> = {
-  not_yet: "Not yet: Tim could build this and has not",
+  not_yet: "Not yet: Tim has not built this exact thing",
   not_now: "Not now: Tim is not taking this on at the moment",
-  not_his_line: "Not his line: outside what Tim does",
+  not_his_line: "Not his line: not software or AI work",
 };
 
 export function gapKindLabel(kind: GapKind): string {
