@@ -1,0 +1,19 @@
+{
+  "name": "timoney",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Timoney: a public persona agent whose every factual line is checked against a ledger before it is shown.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build:door": "node scripts/build-door.mjs",
+    "check": "npm run typecheck && npm run test && npm run build:door"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

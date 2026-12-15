@@ -1,0 +1,39 @@
+import characterJson from "../seed/character.json";
+import ledgerJson from "../seed/ledger.draft.json";
+import rulebookJson from "../seed/rulebook.json";
+import { MemoryStore, ScriptedMind } from "../src/adapters/scripted";
+import { Ledger, type Character, type EngineDeps, type Fact, type Overlay, type Rulebook, type Segment } from "../src/core/index";
+
+export const rulebook = rulebookJson as unknown as Rulebook;
+export const character = characterJson as unknown as Character;
+export const seedFacts = ledgerJson.facts as unknown as Fact[];
+export const site = rulebook.doors["company-site"];
+export const upwork = rulebook.doors["upwork-safe"];
+export const agent = rulebook.doors.agent;
+
+export function ledgerWith(overlay: Overlay = {}): Ledger {
+  return Ledger.from(seedFacts, overlay);
+}
+
+export function draftJson(segments: Segment[], gap: { kind: string; ask: string } | null = null): string {
+  return JSON.stringify({ segments, gap });
+}
+
+export const READER_OK = '{"unsupported":[]}';
+
+export function makeDeps(script: Array<string | Error>, overlay: Overlay = {}): { deps: EngineDeps; mind: ScriptedMind; store: MemoryStore } {
+  const mind = new ScriptedMind(script);
+  const store = new MemoryStore();
+  let tick = 0;
+  let id = 0;
+  const deps: EngineDeps = {
+    mind,
+    store,
+    ledger: ledgerWith(overlay),
+    rulebook,
+    character,
+    now: () => new Date(Date.UTC(2026, 11, 15, 12, 0, 0) + (tick += 10)),
+    newId: () => `gap-${(id += 1)}`,
+  };
+  return { deps, mind, store };
+}

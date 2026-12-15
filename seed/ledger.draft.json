@@ -1,0 +1,301 @@
+{
+  "note": "Every fact is a draft until Tim approves it. Source: Tim's public Upwork profile as read on 14 and 15 Dec 2026, plus this repository.",
+  "facts": [
+    {
+      "id": "role",
+      "topic": "About Tim",
+      "statement": "Tim Schmoyer is an independent AI engineer who works on AI agents, RAG, fine-tuning and MCP, in Python and TypeScript.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    },
+    {
+      "id": "way-of-working",
+      "topic": "About Tim",
+      "statement": "Tim's stated way of working is \"AI systems that still work after the demo\": evaluation first, honest reporting and a clean handoff.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    },
+    {
+      "id": "best-fit",
+      "topic": "About Tim",
+      "statement": "Tim describes his best fit as startups and agencies adding AI, and teams that need private or on-premises AI.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    },
+    {
+      "id": "background",
+      "topic": "About Tim",
+      "statement": "Tim worked as a designer and developer from 2009 to 2025 under the name TMS Designs, and has been an independent AI engineer since January 2026.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    },
+    {
+      "id": "education",
+      "topic": "About Tim",
+      "statement": "Tim holds a BA in Graphic Design from VCU.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    },
+    {
+      "id": "certificates",
+      "topic": "About Tim",
+      "statement": "Tim completed six AI professional certificates in 2026, from Microsoft, IBM and Google.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    },
+    {
+      "id": "timezone",
+      "topic": "Working with Tim",
+      "statement": "Tim works in US Eastern time.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    },
+    {
+      "id": "upwork-rate",
+      "topic": "Working with Tim",
+      "statement": "Tim's listed rate on Upwork is $85 per hour.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all",
+      "limits": "A listed rate, not a quote for a project."
+    },
+    {
+      "id": "upwork-record",
+      "topic": "Working with Tim",
+      "statement": "As of 15 December 2026 Tim has completed 0 jobs on Upwork and has 0 reviews there.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all",
+      "limits": "This counts Upwork only. It says nothing about his earlier design and development work."
+    },
+    {
+      "id": "project-audit-platform",
+      "topic": "Built work",
+      "statement": "Tim built a website audit and outreach platform run by 14 agents, with 755 automated tests.",
+      "grade": "built-and-tested",
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "A portfolio project, not client work."
+    },
+    {
+      "id": "project-research-assistant",
+      "topic": "Built work",
+      "statement": "Tim built a RAG research assistant with citations and claim checking, with 613 automated tests.",
+      "grade": "built-and-tested",
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "A portfolio project, not client work."
+    },
+    {
+      "id": "project-research-vault",
+      "topic": "Built work",
+      "statement": "Tim built a research vault in Rust with an MCP server, with 324 automated tests.",
+      "grade": "built-and-tested",
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "A portfolio project, not client work."
+    },
+    {
+      "id": "project-fine-tune",
+      "topic": "Built work",
+      "statement": "Tim fine-tuned Qwen2.5-7B with QLoRA, and his portfolio reports the score rising from 68% to 94%.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "The portfolio entry does not name the benchmark here. Grade not set yet."
+    },
+    {
+      "id": "project-voice-receptionist",
+      "topic": "Built work",
+      "statement": "Tim built a private voice receptionist that runs on one GPU.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "Grade not set yet."
+    },
+    {
+      "id": "project-early-warning",
+      "topic": "Built work",
+      "statement": "Tim built an early-warning dashboard that uses an LLM to triage 19 feeds.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "Grade not set yet."
+    },
+    {
+      "id": "project-stem-app",
+      "topic": "Built work",
+      "statement": "Tim built a STEM learning app with an offline tutor.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "Grade not set yet."
+    },
+    {
+      "id": "project-skills-manager",
+      "topic": "Built work",
+      "statement": "Tim built a desktop app that manages AI coding skills across 6 IDEs.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "public-profile",
+          "ref": "https://www.upwork.com/freelancers/~0157fda935de8d960d",
+          "checkedOn": "2026-12-14"
+        }
+      ],
+      "doors": "all",
+      "limits": "Grade not set yet."
+    },
+    {
+      "id": "timoney-gate",
+      "topic": "About Timoney",
+      "statement": "Timoney is an AI made for Tim's business. Tim set the design and the rules, and the code was written with Claude under his direction. Every factual line he says is tied to a ledger fact and checked by code before it is shown.",
+      "grade": "prototype",
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "repository",
+          "ref": "timoney: src/core/gate.ts, test/gate.test.ts, test/redteam.test.ts",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all",
+      "limits": "The check is rules plus a second model reading the free text. It has automated tests and has not yet faced the public."
+    },
+    {
+      "id": "timoney-preview",
+      "topic": "About Timoney",
+      "statement": "This is version 0.1 of Timoney: text chat with a stand-in voice. His own voice, his face and the act where he switches sides are not built yet, and he cannot take messages or book calls.",
+      "grade": null,
+      "status": "draft",
+      "evidence": [
+        {
+          "kind": "document",
+          "ref": "timoney: docs/blueprint.md, phase 5",
+          "checkedOn": "2026-12-15"
+        }
+      ],
+      "doors": "all"
+    }
+  ]
+}
