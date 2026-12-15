@@ -6,7 +6,10 @@ import { Ledger, type Character, type EngineDeps, type Fact, type Overlay, type 
 
 export const rulebook = rulebookJson as unknown as Rulebook;
 export const character = characterJson as unknown as Character;
-export const seedFacts = ledgerJson.facts as unknown as Fact[];
+/** The seed as shipped. */
+export const realSeed = ledgerJson.facts as unknown as Fact[];
+/** The same facts, all open on every door and all still drafts, so tests do not depend on which facts have been approved. */
+export const seedFacts: Fact[] = realSeed.map((fact) => ({ ...fact, status: "draft", doors: "all" }));
 export const site = rulebook.doors["company-site"];
 export const upwork = rulebook.doors["upwork-safe"];
 export const agent = rulebook.doors.agent;

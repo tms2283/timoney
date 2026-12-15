@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { Ledger, LedgerError, type Fact } from "../src/core/index";
-import { agent, ledgerWith, seedFacts, site } from "./helpers";
+import { agent, ledgerWith, realSeed, seedFacts, site, upwork } from "./helpers";
 
 const base: Fact = { id: "a-fact", topic: "t", statement: "Something true.", grade: null, status: "approved", doors: "all", evidence: [{ kind: "document", ref: "doc", checkedOn: "2026-12-15" }] };
 
 describe("ledger", () => {
-  it("loads the seed, and every seed fact is a draft with evidence", () => {
-    const ledger = ledgerWith();
-    expect(ledger.all().length).toBe(seedFacts.length);
-    expect(ledger.all().every((f) => f.status === "draft" && f.evidence.length > 0)).toBe(true);
+  it("loads the seed as shipped, and every fact in it has evidence", () => {
+    const ledger = Ledger.from(realSeed);
+    expect(ledger.all().length).toBe(realSeed.length);
+    expect(ledger.all().every((f) => f.evidence.length > 0 && f.status !== "retired")).toBe(true);
+  });
+
+  it("keeps the Upwork rate off every door but the Upwork one", () => {
+    const ledger = Ledger.from(realSeed);
+    expect(ledger.speakable(site).some((f) => f.id === "upwork-rate")).toBe(false);
+    expect(ledger.speakable(upwork).some((f) => f.id === "upwork-rate")).toBe(true);
   });
 
   it("refuses a fact with no evidence", () => {

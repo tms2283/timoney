@@ -4,82 +4,83 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Timoney preview</title>
-<meta name="claude:search" content="A private preview of Timoney, an AI salesman who can only state facts that pass a ledger check. You chat with him by typing or speaking, switch his door and register, and inspect a receipt for each reply. Side panels show the fact ledger with approve controls, the bench of tracked gaps, and the machine view for AI agents.">
+<meta name="claude:search" content="A private preview of Timoney, an AI salesman who can only state facts that pass a ledger check. You talk to him by typing or speaking on a dark stage with a glowing presence, and a paper receipt prints beside each reply showing the facts cited and the checks run. Drawers hold the fact ledger with approve controls, the bench of tracked gaps and the view for AI agents.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
 <style>
 /*__CSS__*/
 </style>
 </head>
 <body>
-<header class="top">
-  <div class="who">
-    <div class="mark" id="mark" data-state="idle" aria-hidden="true"><span></span></div>
-    <div>
-      <h1>Timoney</h1>
-      <p class="sub">said Tih-muh-nee · private preview 0.1</p>
+<div class="app" id="app" data-phase="rest">
+  <header class="bar">
+    <div class="brand">
+      <span class="name">Timoney</span>
+      <span class="said">said Tih-muh-nee</span>
     </div>
-  </div>
-  <div class="dials">
-    <label for="door">Door
-      <select id="door"></select>
-    </label>
-    <label for="register">Register
-      <select id="register"></select>
-    </label>
-    <label for="check">Fact check
-      <select id="check">
-        <option value="rules+reader">Rules and a second reader</option>
-        <option value="rules">Rules only (strict)</option>
-      </select>
-    </label>
-  </div>
-</header>
+    <nav class="tools" aria-label="Back office">
+      <button type="button" class="tool only-small" id="open-receipt">Receipt</button>
+      <button type="button" class="tool" id="open-ledger">Ledger <b id="count-ledger"></b></button>
+      <button type="button" class="tool" id="open-bench">Bench <b id="count-bench"></b></button>
+      <button type="button" class="tool" id="open-machine">For machines</button>
+      <button type="button" class="tool" id="open-settings" aria-expanded="false" aria-controls="settings">Settings</button>
+    </nav>
+  </header>
 
-<main class="layout">
-  <section class="stage" aria-label="Conversation">
-    <div id="log" class="log" aria-live="polite"></div>
-    <div id="starters" class="starters" aria-label="Ways to start"></div>
-    <p id="status" class="status" role="status"></p>
-    <form id="composer" class="composer">
-      <label class="visually-hidden" for="say">Say something to Timoney</label>
-      <textarea id="say" rows="2" placeholder="Ask him anything. Try to make him exaggerate."></textarea>
-      <div class="actions">
-        <button type="button" id="mic" class="ghost" hidden aria-pressed="false">Speak</button>
-        <button type="submit" id="send" class="primary">Send</button>
+  <main class="stage">
+    <section class="talk" aria-label="Conversation">
+      <canvas id="orb" class="orb" width="400" height="400" data-state="idle" aria-hidden="true"></canvas>
+      <div id="log" class="log" aria-live="polite"></div>
+      <div id="starters" class="starters" aria-label="Ways to start"></div>
+      <div class="dock">
+        <div class="dial" id="dial" role="radiogroup" aria-label="How he sounds"></div>
+        <form id="composer" class="composer">
+          <label class="visually-hidden" for="say">Say something to Timoney</label>
+          <textarea id="say" rows="1" placeholder="Ask him anything. Try to make him exaggerate."></textarea>
+          <button type="button" id="mic" class="icon" hidden aria-pressed="false" aria-label="Speak to him" title="Speak to him">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          </button>
+          <button type="button" id="speak" class="icon" hidden aria-pressed="false" aria-label="Read replies aloud" title="Read replies aloud">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l5 4V6L7 10H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+          </button>
+          <button type="submit" id="send" class="icon send" aria-label="Send" title="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+          </button>
+        </form>
+        <p id="status" class="status" role="status"></p>
       </div>
-    </form>
-    <div id="voicebar" class="voicebar" hidden>
-      <label for="speak"><input type="checkbox" id="speak"> Read replies aloud</label>
-      <label for="voice">Voice
-        <select id="voice">
-          <option value="rounded">Rounded</option>
-          <option value="buttery">Buttery</option>
-          <option value="airy">Airy</option>
-          <option value="glassy">Glassy</option>
-        </select>
-      </label>
-      <span class="note">A stand-in voice. His own is not cast yet.</span>
-    </div>
-  </section>
+    </section>
 
-  <aside class="glass" aria-label="Glass box">
-    <div class="tabs" role="tablist">
-      <button role="tab" id="tab-receipt" aria-controls="panel-receipt" aria-selected="true">Receipt</button>
-      <button role="tab" id="tab-ledger" aria-controls="panel-ledger" aria-selected="false">Ledger</button>
-      <button role="tab" id="tab-bench" aria-controls="panel-bench" aria-selected="false">Bench</button>
-      <button role="tab" id="tab-machine" aria-controls="panel-machine" aria-selected="false">Machine view</button>
-    </div>
-    <div class="panel" role="tabpanel" id="panel-receipt" aria-labelledby="tab-receipt"></div>
-    <div class="panel" role="tabpanel" id="panel-ledger" aria-labelledby="tab-ledger" hidden></div>
-    <div class="panel" role="tabpanel" id="panel-bench" aria-labelledby="tab-bench" hidden></div>
-    <div class="panel" role="tabpanel" id="panel-machine" aria-labelledby="tab-machine" hidden></div>
-  </aside>
-</main>
+    <aside class="proof" id="proof" aria-label="Receipt">
+      <div class="slot" aria-hidden="true"></div>
+      <div class="paper" id="paper" tabindex="0"></div>
+    </aside>
+  </main>
 
-<footer class="foot">
-  <p>What this preview is: the core that every door will share, behind one door. He can state a fact about Tim only by citing the ledger, and code checks each reply before you see it. What it is not yet: his own voice, his face, the switch-sides act, or a public page.</p>
-</footer>
+  <div id="settings" class="pop" hidden>
+    <h2>Preview settings</h2>
+    <div class="field"><span class="label">Door</span><div class="seg" id="door" role="radiogroup" aria-label="Door"></div></div>
+    <div class="field"><span class="label">Fact check</span><div class="seg" id="check" role="radiogroup" aria-label="Fact check"></div></div>
+    <div class="field" id="voice-field" hidden>
+      <label class="label" for="voice">Stand-in voice</label>
+      <select id="voice">
+        <option value="rounded">Rounded</option>
+        <option value="buttery">Buttery</option>
+        <option value="airy">Airy</option>
+        <option value="glassy">Glassy</option>
+      </select>
+    </div>
+    <p class="fine">Version 0.1. One door of several, a stand-in voice and a stand-in face. His own are still to come.</p>
+  </div>
+
+  <div id="sheet" class="sheet" hidden role="dialog" aria-labelledby="sheet-title">
+    <header>
+      <h2 id="sheet-title"></h2>
+      <button type="button" id="sheet-close" class="tool">Close</button>
+    </header>
+    <div id="sheet-body" class="sheet-body"></div>
+  </div>
+</div>
 <script>
 /*__JS__*/
 </script>

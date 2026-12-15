@@ -19,4 +19,4 @@ export {
 } from "./gate";
 export { benchBrief, gapKindLabel, makeGapEvent, mergeGaps, sanitiseAsk, type GapEntry } from "./gaps";
 export { buildDraftPrompt, buildSecondReaderPrompt, parseSecondReader } from "./prompt";
-export { newSession, takeTurn, type AttemptRecord, type CheckMode, type EngineDeps, type Receipt, type SessionState, type Turn } from "./session";
+export { newSession, takeTurn, type AttemptRecord, type CheckMode, type EngineDeps, type Receipt, type SessionState, type Turn, type TurnStage } from "./session";

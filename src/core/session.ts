@@ -48,6 +48,9 @@ export interface SessionState {
   readonly turns: readonly Turn[];
 }
 
+/** Where a turn is, for doors that show the work as it happens. */
+export type TurnStage = "drafting" | "redrafting" | "checking" | "second-reader" | "saving-gap";
+
 export interface EngineDeps {
   readonly mind: MindPort;
   readonly store: StorePort;
@@ -56,6 +59,8 @@ export interface EngineDeps {
   readonly character: Character;
   readonly now: () => Date;
   readonly newId: () => string;
+  /** Called as the turn moves on. Has no effect on the result. */
+  readonly onStage?: (stage: TurnStage) => void;
 }
 
 const MAX_ATTEMPTS = 2;
@@ -118,6 +123,7 @@ export async function takeTurn(deps: EngineDeps, state: SessionState, visitorInp
     };
 
     let raw: string;
+    deps.onStage?.(attempt === 0 ? "drafting" : "redrafting");
     try {
       const prompt = buildDraftPrompt({ character: deps.character, rulebook: deps.rulebook, door, register: state.register, facts, history, visitorText, corrections });
       raw = await deps.mind.complete({ ...prompt, tier: "default" });
@@ -129,6 +135,7 @@ export async function takeTurn(deps: EngineDeps, state: SessionState, visitorInp
       continue;
     }
 
+    deps.onStage?.("checking");
     const draft = parseDraft(raw);
     if (!draft.ok) {
       record({ parseError: draft.error });
@@ -148,6 +155,7 @@ export async function takeTurn(deps: EngineDeps, state: SessionState, visitorInp
     }
 
     if (state.check === "rules+reader") {
+      deps.onStage?.("second-reader");
       const verdict = await secondRead(deps, outcome.approved);
       if (verdict.state === "unavailable") {
         // Fail closed: with no second reader, text the rules could not settle is not shown.
@@ -167,6 +175,7 @@ export async function takeTurn(deps: EngineDeps, state: SessionState, visitorInp
     }
 
     // The promise line depends on whether the note was really saved (ADR-004).
+    if (outcome.approved.gap) deps.onStage?.("saving-gap");
     const { gap, logged } = await logGap(deps, outcome.approved, state.door);
     record({});
     sealed = {
