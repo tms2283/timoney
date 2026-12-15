@@ -98,10 +98,11 @@ button { cursor: pointer; }
 .stub-line { display: flex; justify-content: space-between; gap: 10px; border-top: 1px dashed rgba(29, 28, 23, 0.4); padding-top: 7px; }
 .stub-label { text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.6; margin: 10px 0 6px; }
 .punches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.punch { background: none; border: 1px solid rgba(29, 28, 23, 0.55); border-radius: 999px; padding: 6px 8px; font: 500 0.74rem/1.2 var(--mono); color: var(--print); transition: background 0.2s, color 0.2s, transform 0.15s; }
+.punch { background: none; border: 1px solid rgba(29, 28, 23, 0.55); border-radius: 999px; padding: 6px 8px; font: 500 0.74rem/1.2 var(--mono); color: var(--print); white-space: nowrap; transition: background 0.2s, color 0.2s, transform 0.15s; }
 .punch:hover:not(:disabled) { background: var(--print); color: var(--paper); transform: translateY(-1px); }
 .punch[aria-pressed="true"] { background: var(--print); color: var(--paper); }
 .punch:disabled { cursor: default; }
+@media (max-width: 520px) { .punches { grid-template-columns: minmax(0, 1fr); } }
 .punch:disabled:not([aria-pressed="true"]) { opacity: 0.32; border-style: dashed; }
 .stub-foot { margin-top: 9px; opacity: 0.72; }
 .stub[data-booked] .stub-foot { padding-right: 150px; min-height: 2.4em; }
