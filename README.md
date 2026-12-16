@@ -41,6 +41,14 @@ moods and head motion. The eyes close by squashing the lens, not with lids, beca
 squash blends cleanly at every weight. `npx esbuild scripts/avatar/preview.ts` builds a
 pose harness for screenshots.
 
+### His voice
+
+Designed, not cloned: `node --env-file=.env scripts/voice/design_voice.mjs design` asks
+ElevenLabs Voice Design for three takes on each of three directions (warm baritone,
+bright showman, calm confidant) and writes them to `voice-previews/` with a page to
+compare them. `... design_voice.mjs save <generated_voice_id>` keeps the one you pick
+and prints the `ELEVENLABS_VOICE_ID` line for `.env`.
+
 How the live loop stays fast and honest (ADR-011): the mind writes one segment per line,
 each line is fact-checked and spoken as soon as it passes, drafting starts when the
 recogniser thinks you are probably done, and talking over him stops him at once.
