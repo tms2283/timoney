@@ -27,6 +27,9 @@ describe("architecture", () => {
   it("only the turn engine calls the mind", () => {
     expect(where(/\.complete\(/)).toEqual(["core/session.ts"]);
   });
+  it("only the live turn engine streams from the mind", () => {
+    expect(where(/\bstreamMind\.stream\(/)).toEqual(["core/live.ts"]);
+  });
   it("only the gate can make a gated reply", () => {
     expect(where(/as (?:unknown as )?(?:GatedReply|Approved)\b/)).toEqual(["core/gate.ts"]);
     expect(where(/\b(?:GATED|APPROVED)\.add\(/)).toEqual(["core/gate.ts"]);

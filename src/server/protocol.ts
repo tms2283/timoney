@@ -31,7 +31,7 @@ export interface ReceiptView {
 }
 
 export type ServerMessage =
-  | { readonly type: "ready"; readonly voice: boolean; readonly ears: boolean; readonly door: string; readonly maxSessionMs: number }
+  | { readonly type: "ready"; readonly voice: boolean; readonly ears: boolean; readonly door: string; readonly maxSessionMs: number; readonly avatar: string | null }
   | { readonly type: "caption"; readonly text: string; readonly final: boolean }
   | { readonly type: "stage"; readonly stage: Stage }
   /** A gated part of his reply, in order, with the character offset where its audio begins. */

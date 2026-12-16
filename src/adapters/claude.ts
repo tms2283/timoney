@@ -80,17 +80,19 @@ export class ClaudeMind implements MindPort, StreamMindPort {
 
   async *stream(request: MindRequest, signal: AbortSignal): AsyncIterable<string> {
     const stream = this.client.beta.messages.stream(this.params(request), { signal });
+    let finished = false;
     try {
       for await (const event of stream) {
         if (event.type === "content_block_delta" && event.delta.type === "text_delta") yield event.delta.text;
         if (event.type === "message_delta" && event.delta.stop_reason === "refusal") throw new MindError("The model declined this turn.", "refusal", false);
       }
+      finished = true;
     } catch (error) {
       if (signal.aborted) return;
       throw asMindError(error);
     } finally {
       // Leaving early (the gate cut him off, or the visitor interrupted) closes the request.
-      if (!signal.aborted) stream.abort();
+      if (!finished && !signal.aborted) stream.abort();
     }
   }
 }
