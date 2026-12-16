@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timoney, live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500&family=JetBrains+Mono:wght@400&display=swap">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<main id="stage" data-stage="idle">
+  <canvas id="face2d" aria-hidden="true"></canvas>
+  <canvas id="face3d" aria-hidden="true"></canvas>
+
+  <header>
+    <span class="mark">Timoney</span>
+    <span id="status" role="status" aria-live="polite"></span>
+  </header>
+
+  <section class="talk" aria-live="polite">
+    <p id="words" class="words"></p>
+    <p id="heard" class="heard"></p>
+  </section>
+
+  <aside id="receipt" class="receipt" aria-label="Proof for what he just said"></aside>
+
+  <button id="start" class="start" type="button">
+    <span class="ring" aria-hidden="true"></span>
+    <span>Talk to Timoney</span>
+    <small>He's an AI. Interrupt him any time.</small>
+  </button>
+
+  <form id="type" class="type" hidden>
+    <input id="say" autocomplete="off" placeholder="Or type here…" aria-label="Type a message">
+  </form>
+
+  <footer>
+    <span id="latency"></span>
+    <span id="rig"></span>
+  </footer>
+  <div id="drop" class="drop" hidden>Drop a .glb or .vrm to give him that face</div>
+</main>
+<script>/*__JS__*/</script>
+</body>
+</html>

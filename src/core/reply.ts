@@ -1,6 +1,6 @@
 import { GAP_KINDS, type Draft, type GapNote, type Result, type Segment } from "./types";
 
-const MAX_SEGMENTS = 8;
+export const MAX_SEGMENTS = 8;
 const MAX_TEXT = 600;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -19,7 +19,7 @@ function extractJson(raw: string): Result<unknown, string> {
   }
 }
 
-function parseSegment(value: unknown, index: number): Result<Segment, string> {
+export function parseSegment(value: unknown, index: number): Result<Segment, string> {
   if (!isRecord(value)) return { ok: false, error: `segment ${index} is not an object` };
   const text = typeof value.text === "string" ? value.text.trim() : "";
   if (text.length === 0) return { ok: false, error: `segment ${index} has no text` };
@@ -34,7 +34,7 @@ function parseSegment(value: unknown, index: number): Result<Segment, string> {
   return { ok: false, error: `segment ${index} has an unknown type` };
 }
 
-function parseGap(value: unknown): Result<GapNote | null, string> {
+export function parseGap(value: unknown): Result<GapNote | null, string> {
   if (value === null || value === undefined) return { ok: true, value: null };
   if (!isRecord(value)) return { ok: false, error: "gap is not an object" };
   const kind = GAP_KINDS.find((k) => k === value.kind);

@@ -40,3 +40,6 @@ export {
 export { dayPhrase, etaPhrase, whenPhrase } from "./phrases";
 export { buildDraftPrompt, buildSecondReaderPrompt, buildSizingPrompt, parseSecondReader } from "./prompt";
 export { newSession, takeTurn, type AttemptRecord, type CheckMode, type EngineDeps, type Receipt, type SessionState, type Turn, type TurnStage } from "./session";
+export { checkLiveSegment, joinLive, releaseLive, sealLiveTail, type LiveContext, type LiveOutcome, type PendingLine } from "./gate";
+export { LiveReader, type LiveItem } from "./stream";
+export { citedFacts, liveTurn, type LiveDeps, type LiveOptions, type LiveReceipt, type LiveTurn, type StreamMindPort } from "./live";
