@@ -7,7 +7,7 @@
  * the page listens with the browser's recogniser or takes typing.
  */
 import { createServer, type IncomingMessage } from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import characterJson from "../../seed/character.json";
@@ -94,8 +94,14 @@ const tts: TtsFactory | null =
 const deepgramKey = env.DEEPGRAM_API_KEY;
 const stt: SttFactory | null = deepgramKey ? (listener) => new DeepgramStt({ ...DEEPGRAM_DEFAULTS, apiKey: deepgramKey }, listener) : null;
 
-/** Tim's own character, served at /avatar so the page can load it. GLB, glTF (embedded) or VRM. */
-const avatarPath = env.TIMONEY_AVATAR ?? null;
+/**
+ * The face, served at /avatar so the page can load it: GLB, glTF (embedded) or VRM.
+ * Default is Timoney's own bust (assets/timoney.glb, built by scripts/avatar/build_timoney.py).
+ * TIMONEY_AVATAR swaps in another model; TIMONEY_AVATAR=none falls back to the flat disc.
+ */
+// dist/server.mjs sits one level under the repo root, src/server/main.ts two.
+const ownFace = ["../assets/timoney.glb", "../../assets/timoney.glb"].map((p) => fileURLToPath(new URL(p, import.meta.url))).find((p) => existsSync(p)) ?? null;
+const avatarPath = env.TIMONEY_AVATAR === "none" ? null : env.TIMONEY_AVATAR ?? ownFace;
 const avatarType = avatarPath && /\.vrm$/i.test(avatarPath) ? "vrm" : "glb";
 
 const pagePath = fileURLToPath(new URL("./live.html", import.meta.url));

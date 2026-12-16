@@ -29,6 +29,18 @@ node --env-file=.env dist/server.mjs     # then open http://localhost:8787
 No keys yet? `TIMONEY_REHEARSAL=1 node dist/server.mjs` runs the page with canned replies.
 Drop a `.glb` or `.vrm` onto the page to try any face, or set `TIMONEY_AVATAR`.
 
+### His face
+
+Timoney's face is his own: a porcelain bust in a navy suit and amber tie, with molded
+hair, speaker-puck ears and glowing amber eyes. It is built entirely in code by
+`scripts/avatar/build_timoney.py` (Blender 5 as a Python package: `pip install bpy`), so
+every shape is reviewable and the model can be rebuilt or restyled in one run. It carries
+30 ARKit-named blendshapes (jaw, 15 mouth shapes, blinks, squints, wide eyes, brows,
+cheeks) plus eye and head nodes, which the live page drives for lip sync, gaze, blinks,
+moods and head motion. The eyes close by squashing the lens, not with lids, because a
+squash blends cleanly at every weight. `npx esbuild scripts/avatar/preview.ts` builds a
+pose harness for screenshots.
+
 How the live loop stays fast and honest (ADR-011): the mind writes one segment per line,
 each line is fact-checked and spoken as soon as it passes, drafting starts when the
 recogniser thinks you are probably done, and talking over him stops him at once.

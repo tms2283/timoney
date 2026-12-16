@@ -109,7 +109,7 @@ export class ModelRig implements FaceRig {
         }
       }
       const n = object.name.toLowerCase();
-      if (!rig.head && /(^|[^a-z])head$|^head|j_bip_c_head|mixamorighead/.test(n)) rig.head = object;
+      if ((!rig.head || n === "head") && /(^|[^a-z])head$|^head|j_bip_c_head|mixamorighead/.test(n)) rig.head = object;
       if (/(left|right|l_|r_|_l$|_r$).*eye$|^eye[_.]?(l|r|left|right)$|j_adj_[lr]_faceeye/.test(n)) rig.eyes.push(object);
     });
     if (vrm?.humanoid) {
@@ -137,13 +137,21 @@ export class ModelRig implements FaceRig {
     const box = new THREE.Box3().setFromObject(root);
     const size = box.getSize(new THREE.Vector3());
     const target = new THREE.Vector3();
-    if (this.head) this.head.getWorldPosition(target);
-    else target.set((box.min.x + box.max.x) / 2, box.max.y - size.y * 0.12, (box.min.z + box.max.z) / 2);
-    // Head-and-shoulders framing: about a third of a full body's height fills the view.
-    const span = Math.min(size.y, Math.max(size.x, size.y * 0.32));
+    let span: number;
+    // With a head node, frame head and shoulders from the head's own size; otherwise guess from the whole model.
+    const headBox = this.head ? new THREE.Box3().setFromObject(this.head) : null;
+    if (headBox && !headBox.isEmpty()) {
+      const headSize = headBox.getSize(new THREE.Vector3());
+      headBox.getCenter(target);
+      span = headSize.y * 2.5;
+      target.y -= headSize.y * 0.42;
+    } else {
+      target.set((box.min.x + box.max.x) / 2, box.max.y - size.y * 0.12, (box.min.z + box.max.z) / 2);
+      span = Math.min(size.y, Math.max(size.x, size.y * 0.32));
+    }
     const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
-    this.camera.position.set(target.x, target.y + span * 0.02, target.z + distance * 1.05 + size.z * 0.5);
-    this.camera.lookAt(target.x, target.y - span * 0.08, target.z);
+    this.camera.position.set(target.x, target.y + span * 0.06, target.z + distance);
+    this.camera.lookAt(target.x, target.y, target.z);
   }
 
   private set(weights: Map<string, number>, name: string, value: number): void {
