@@ -73,7 +73,7 @@ export function newSession(options: { door: DoorId; register: Register; check: C
   return { ...options, turns: [] };
 }
 
-type ReaderVerdict = { readonly state: "passed" } | { readonly state: "flagged"; readonly violation: Violation } | { readonly state: "unavailable" };
+export type ReaderVerdict = { readonly state: "passed" } | { readonly state: "flagged"; readonly violation: Violation } | { readonly state: "unavailable" };
 
 async function secondRead(deps: EngineDeps, approved: Approved): Promise<ReaderVerdict> {
   if (approved.sayTexts.length === 0) return { state: "passed" };
@@ -84,6 +84,21 @@ async function secondRead(deps: EngineDeps, approved: Approved): Promise<ReaderV
     if (!parsed.ok) return { state: "unavailable" };
     if (parsed.value.length === 0) return { state: "passed" };
     const quoted = parsed.value.map((s) => `"${s}"`).join("; ");
+    return { state: "flagged", violation: { code: "second-reader", detail: `A second reader found statements the ledger does not back: ${quoted}. Remove them or cite a ledger fact.` } };
+  } catch {
+    return { state: "unavailable" };
+  }
+}
+
+/** The second reader for one live segment: latency is paid only on the lines the rules could not settle. */
+export async function readLiveSegment(deps: Pick<EngineDeps, "mind" | "ledger">, text: string, citedIds: readonly string[]): Promise<ReaderVerdict> {
+  const cited = citedIds.map((id) => deps.ledger.get(id)).filter((f): f is Fact => f !== undefined);
+  const prompt = buildSecondReaderPrompt([text], cited);
+  try {
+    const parsed = parseSecondReader(await deps.mind.complete({ ...prompt, tier: "quick" }));
+    if (!parsed.ok) return { state: "unavailable" };
+    if (parsed.value.length === 0) return { state: "passed" };
+    const quoted = parsed.value.map((x) => `"${x}"`).join("; ");
     return { state: "flagged", violation: { code: "second-reader", detail: `A second reader found statements the ledger does not back: ${quoted}. Remove them or cite a ledger fact.` } };
   } catch {
     return { state: "unavailable" };
@@ -101,7 +116,7 @@ async function sizeAsk(deps: EngineDeps, ask: string): Promise<Sizing | null> {
 }
 
 /** Every ask is written down, sized or not. Only the write decides whether he may say so. */
-async function logGap(deps: EngineDeps, approved: Approved, door: DoorId): Promise<{ gap: GapEvent | null; logged: boolean }> {
+export async function logGap(deps: EngineDeps, approved: Pick<Approved, "gap">, door: DoorId): Promise<{ gap: GapEvent | null; logged: boolean }> {
   if (!approved.gap) return { gap: null, logged: false };
   const noted = makeGapEvent(approved.gap, door, deps.now(), deps.newId());
   if (!noted) return { gap: null, logged: false };

@@ -1,5 +1,5 @@
 /** Deterministic adapters for tests: a mind that reads from a script and a store in memory. */
-import { MindError, type FactOverride, type GapEvent, type MindPort, type MindRequest, type Overlay, type StorePort, type Viewing, type WorkOrder } from "../core/index";
+import { MindError, type StreamMindPort, type FactOverride, type GapEvent, type MindPort, type MindRequest, type Overlay, type StorePort, type Viewing, type WorkOrder } from "../core/index";
 
 export class ScriptedMind implements MindPort {
   readonly calls: MindRequest[] = [];
@@ -16,6 +16,50 @@ export class ScriptedMind implements MindPort {
     if (next instanceof Error) throw next;
     return next;
   }
+}
+
+/**
+ * A streaming mind for tests. Each script entry is the whole reply, delivered in
+ * small chunks so tests exercise lines that arrive in pieces. `onChunk` lets a
+ * test act mid-stream, for example to interrupt.
+ */
+export class ScriptedStreamMind implements StreamMindPort {
+  readonly calls: MindRequest[] = [];
+  aborted = 0;
+  private readonly script: Array<string | Error>;
+
+  constructor(
+    script: ReadonlyArray<string | Error>,
+    private readonly chunkSize = 7,
+    private readonly onChunk?: (chunkIndex: number) => void,
+  ) {
+    this.script = [...script];
+  }
+
+  async *stream(request: MindRequest, signal: AbortSignal): AsyncIterable<string> {
+    this.calls.push(request);
+    const next = this.script.shift();
+    if (next === undefined) throw new MindError("The script has no more lines.", "exhausted", false);
+    if (next instanceof Error) throw next;
+    let finished = false;
+    try {
+      for (let i = 0, n = 0; i < next.length; i += this.chunkSize, n += 1) {
+        if (signal.aborted) return;
+        this.onChunk?.(n);
+        await Promise.resolve();
+        yield next.slice(i, i + this.chunkSize);
+      }
+      finished = true;
+    } finally {
+      // Counts streams that were stopped before the reply was fully written.
+      if (!finished) this.aborted += 1;
+    }
+  }
+}
+
+/** Writes a live reply in the line contract: header first, then one segment per line. */
+export function liveLines(segments: ReadonlyArray<Record<string, unknown>>, gap: { kind: string; ask: string } | null = null): string {
+  return [JSON.stringify({ gap }), ...segments.map((s) => JSON.stringify(s))].join("\n");
 }
 
 export class MemoryStore implements StorePort {

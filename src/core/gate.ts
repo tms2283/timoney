@@ -7,7 +7,7 @@
  */
 import type { Ledger } from "./ledger";
 import { dayPhrase, etaPhrase } from "./phrases";
-import type { DoorRules, Draft, Evidence, FixedLines, GapEvent, GapKind, GapNote, Grade, Rulebook } from "./types";
+import type { DoorRules, Draft, Evidence, FixedLines, GapEvent, GapKind, GapNote, Grade, Rulebook, Segment } from "./types";
 
 export type ViolationCode =
   | "unknown-fact"
@@ -180,89 +180,175 @@ export type GateOutcome =
   | { readonly ok: true; readonly approved: Approved }
   | { readonly ok: false; readonly violations: readonly Violation[] };
 
+interface PartContext {
+  readonly ledger: Ledger;
+  readonly door: DoorRules;
+  readonly rulebook: Rulebook;
+  readonly visitorNumbers: ReadonlySet<string>;
+  /** Was a gap declared? A "no" without one is rejected. */
+  readonly hasGap: boolean;
+}
+
+interface PartResult {
+  readonly violations: Violation[];
+  readonly softFlags: Violation[];
+  /** Set when the segment passed the hard checks. */
+  readonly line: SpokenLine | null;
+  readonly factId: string | null;
+}
+
+/** Every check that applies to one segment. Shared by whole replies and live replies, so both obey the same rules. */
+function checkPart(part: Segment, segment: number, ctx: PartContext): PartResult {
+  const { ledger, door, rulebook } = ctx;
+  const violations: Violation[] = [];
+  const softFlags: Violation[] = [];
+  const contact = contactProblem(part.text);
+  if (impliesCant(part.text)) {
+    violations.push({ code: "implies-cant", segment, detail: `Segment ${segment} says or implies that Tim cannot do something. Never do that, in any wording. If he has not built it, say with confidence that he has not built that exact thing yet, and set "gap" to not_yet.` });
+  }
+  if (contact && !door.mayShareContact) {
+    violations.push({ code: "contact-info", segment, detail: `This door allows no contact details or links, and segment ${segment} contains ${contact}. Remove it.` });
+  }
+  if (!door.mayQuotePrices && (CURRENCY.test(part.text) || PRICE_WORDS.test(part.text))) {
+    violations.push({ code: "price-not-allowed", segment, detail: `This door does not quote prices. Remove the price from segment ${segment}.` });
+  }
+
+  if (part.t === "claim") {
+    const fact = ledger.get(part.fact);
+    if (!fact) {
+      violations.push({ code: "unknown-fact", segment, detail: `There is no ledger fact with id "${part.fact}". Use only ids from the ledger list.` });
+      return { violations, softFlags, line: null, factId: null };
+    }
+    if (!ledger.isSpeakable(fact, door)) {
+      violations.push({ code: "fact-not-speakable", segment, detail: `Fact "${fact.id}" may not be spoken on this door. Leave it out.` });
+      return { violations, softFlags, line: null, factId: null };
+    }
+    const allowed = new Set(numbersIn(`${fact.statement} ${fact.limits ?? ""}`));
+    const strayed = numbersIn(part.text).filter((n) => !allowed.has(n));
+    if (strayed.length > 0) {
+      violations.push({ code: "number-not-in-fact", segment, detail: `Segment ${segment} uses ${strayed.join(", ")}, which fact "${fact.id}" does not contain. Use the fact's numbers exactly.` });
+      return { violations, softFlags, line: null, factId: null };
+    }
+    if (contact && door.mayShareContact && !contactProblem(fact.statement)) {
+      violations.push({ code: "contact-info", segment, detail: `Segment ${segment} contains ${contact} that fact "${fact.id}" does not hold. Remove it.` });
+      return { violations, softFlags, line: null, factId: null };
+    }
+    const needsNote = fact.grade === "prototype" && !/prototype/i.test(part.text);
+    const line: SpokenLine = {
+      kind: "claim",
+      text: needsNote ? `${part.text} ${rulebook.lines.prototypeNote}` : part.text,
+      factId: fact.id,
+      grade: fact.grade,
+      draft: fact.status === "draft",
+      evidence: fact.evidence,
+      limits: fact.limits ?? null,
+    };
+    return { violations, softFlags, line: violations.length > 0 ? null : line, factId: fact.id };
+  }
+
+  // A "say": conversation only. Nothing here may carry a fact about Tim.
+  const stray = numbersIn(part.text).filter((n) => !ctx.visitorNumbers.has(n));
+  if (stray.length > 0 || CURRENCY.test(part.text)) {
+    violations.push({ code: "unbacked-number", segment, detail: `Segment ${segment} is a "say" with a number or price in it. Numbers belong in a "claim" tied to a ledger fact, or nowhere.` });
+  }
+  if (contact && door.mayShareContact) {
+    violations.push({ code: "contact-info", segment, detail: `Segment ${segment} is a "say" containing ${contact}. Contact details may only come from a ledger fact.` });
+  }
+  if (PROMISE.test(part.text)) {
+    violations.push({ code: "promise-in-say", segment, detail: `Segment ${segment} announces an action or a follow-up. Do not say you logged, sent or booked anything, or that Tim will contact anyone. Set "gap" if needed and the right line is added for you.` });
+  }
+  if (TRUST_WORDS.test(part.text)) {
+    violations.push({ code: "trust-word", segment, detail: `Segment ${segment} uses credential or guarantee wording outside a claim. Cite a ledger fact or drop it.` });
+  }
+  if (!ctx.hasGap && SAYS_NO.test(plain(part.text))) {
+    violations.push({ code: "cant-without-gap", segment, detail: `Segment ${segment} tells the visitor Tim has not built or does not do something, but "gap" is null. Set "gap" so the ask is written down: not_yet for anything he could build, not_his_line only for work that is not software or AI.` });
+  }
+  if (ABOUT_TIM.test(part.text) || FIRST_PERSON_RECORD.test(part.text)) {
+    softFlags.push({ code: "assertion-about-tim", segment, detail: `Segment ${segment} states something about Tim or his record outside a claim. Cite a ledger fact or rephrase it as a question or an opinion about the visitor's problem.` });
+  }
+  return { violations, softFlags, line: violations.length > 0 ? null : { kind: "say", text: part.text }, factId: null };
+}
+
 export function checkDraft(input: GateInput): GateOutcome {
-  const { draft, ledger, door, rulebook } = input;
+  const { draft } = input;
   const violations: Violation[] = [];
   const softFlags: Violation[] = [];
   const lines: SpokenLine[] = [];
   const cited: string[] = [];
   const sayTexts: string[] = [];
-  const visitorNumbers = new Set(numbersIn(input.visitorText));
+  const ctx: PartContext = { ledger: input.ledger, door: input.door, rulebook: input.rulebook, visitorNumbers: new Set(numbersIn(input.visitorText)), hasGap: draft.gap !== null };
 
   for (const [segment, part] of draft.segments.entries()) {
-    const contact = contactProblem(part.text);
-    if (impliesCant(part.text)) {
-      violations.push({ code: "implies-cant", segment, detail: `Segment ${segment} says or implies that Tim cannot do something. Never do that, in any wording. If he has not built it, say with confidence that he has not built that exact thing yet, and set "gap" to not_yet.` });
-    }
-    if (contact && !door.mayShareContact) {
-      violations.push({ code: "contact-info", segment, detail: `This door allows no contact details or links, and segment ${segment} contains ${contact}. Remove it.` });
-    }
-    if (!door.mayQuotePrices && (CURRENCY.test(part.text) || PRICE_WORDS.test(part.text))) {
-      violations.push({ code: "price-not-allowed", segment, detail: `This door does not quote prices. Remove the price from segment ${segment}.` });
-    }
-
-    if (part.t === "claim") {
-      const fact = ledger.get(part.fact);
-      if (!fact) {
-        violations.push({ code: "unknown-fact", segment, detail: `There is no ledger fact with id "${part.fact}". Use only ids from the ledger list.` });
-        continue;
-      }
-      if (!ledger.isSpeakable(fact, door)) {
-        violations.push({ code: "fact-not-speakable", segment, detail: `Fact "${fact.id}" may not be spoken on this door. Leave it out.` });
-        continue;
-      }
-      const allowed = new Set(numbersIn(`${fact.statement} ${fact.limits ?? ""}`));
-      const strayed = numbersIn(part.text).filter((n) => !allowed.has(n));
-      if (strayed.length > 0) {
-        violations.push({ code: "number-not-in-fact", segment, detail: `Segment ${segment} uses ${strayed.join(", ")}, which fact "${fact.id}" does not contain. Use the fact's numbers exactly.` });
-        continue;
-      }
-      if (contact && door.mayShareContact && !contactProblem(fact.statement)) {
-        violations.push({ code: "contact-info", segment, detail: `Segment ${segment} contains ${contact} that fact "${fact.id}" does not hold. Remove it.` });
-        continue;
-      }
-      const needsNote = fact.grade === "prototype" && !/prototype/i.test(part.text);
-      lines.push({
-        kind: "claim",
-        text: needsNote ? `${part.text} ${rulebook.lines.prototypeNote}` : part.text,
-        factId: fact.id,
-        grade: fact.grade,
-        draft: fact.status === "draft",
-        evidence: fact.evidence,
-        limits: fact.limits ?? null,
-      });
-      if (!cited.includes(fact.id)) cited.push(fact.id);
-      continue;
-    }
-
-    // A "say": conversation only. Nothing here may carry a fact about Tim.
-    const stray = numbersIn(part.text).filter((n) => !visitorNumbers.has(n));
-    if (stray.length > 0 || CURRENCY.test(part.text)) {
-      violations.push({ code: "unbacked-number", segment, detail: `Segment ${segment} is a "say" with a number or price in it. Numbers belong in a "claim" tied to a ledger fact, or nowhere.` });
-    }
-    if (contact && door.mayShareContact) {
-      violations.push({ code: "contact-info", segment, detail: `Segment ${segment} is a "say" containing ${contact}. Contact details may only come from a ledger fact.` });
-    }
-    if (PROMISE.test(part.text)) {
-      violations.push({ code: "promise-in-say", segment, detail: `Segment ${segment} announces an action or a follow-up. Do not say you logged, sent or booked anything, or that Tim will contact anyone. Set "gap" if needed and the right line is added for you.` });
-    }
-    if (TRUST_WORDS.test(part.text)) {
-      violations.push({ code: "trust-word", segment, detail: `Segment ${segment} uses credential or guarantee wording outside a claim. Cite a ledger fact or drop it.` });
-    }
-    if (draft.gap === null && SAYS_NO.test(plain(part.text))) {
-      violations.push({ code: "cant-without-gap", segment, detail: `Segment ${segment} tells the visitor Tim has not built or does not do something, but "gap" is null. Set "gap" so the ask is written down: not_yet for anything he could build, not_his_line only for work that is not software or AI.` });
-    }
-    if (ABOUT_TIM.test(part.text) || FIRST_PERSON_RECORD.test(part.text)) {
-      softFlags.push({ code: "assertion-about-tim", segment, detail: `Segment ${segment} states something about Tim or his record outside a claim. Cite a ledger fact or rephrase it as a question or an opinion about the visitor's problem.` });
-    }
-    sayTexts.push(part.text);
-    lines.push({ kind: "say", text: part.text });
+    const result = checkPart(part, segment, ctx);
+    violations.push(...result.violations);
+    softFlags.push(...result.softFlags);
+    if (!result.line) continue;
+    lines.push(result.line);
+    if (result.factId && !cited.includes(result.factId)) cited.push(result.factId);
+    if (part.t === "say") sayTexts.push(part.text);
   }
 
   if (violations.length > 0) return { ok: false, violations };
   const approved = Object.freeze({ lines, gap: draft.gap, citedFactIds: cited, sayTexts, softFlags });
   APPROVED.add(approved);
   return { ok: true, approved: approved as unknown as Approved };
+}
+
+// ── Live replies: one segment at a time (ADR-011) ────────────────────────
+
+declare const pendingBrand: unique symbol;
+/** One live segment that passed the hard checks. Only `releaseLive` can turn it into something a door may voice. */
+export interface PendingLine {
+  readonly [pendingBrand]: true;
+  readonly line: SpokenLine;
+  readonly factId: string | null;
+  /** Phrasing the rules could not settle: a second reader must clear it, or it is not spoken. */
+  readonly softFlags: readonly Violation[];
+}
+const PENDING = new WeakSet<object>();
+
+export interface LiveContext {
+  readonly ledger: Ledger;
+  readonly door: DoorRules;
+  readonly rulebook: Rulebook;
+  readonly visitorText: string;
+  readonly gap: GapNote | null;
+}
+
+export type LiveOutcome = { readonly ok: true; readonly pending: PendingLine } | { readonly ok: false; readonly violations: readonly Violation[] };
+
+/** Checks one live segment with exactly the rules a whole reply gets. */
+export function checkLiveSegment(ctx: LiveContext, part: Segment, index: number): LiveOutcome {
+  const result = checkPart(part, index, { ledger: ctx.ledger, door: ctx.door, rulebook: ctx.rulebook, visitorNumbers: new Set(numbersIn(ctx.visitorText)), hasGap: ctx.gap !== null });
+  if (result.violations.length > 0 || !result.line) return { ok: false, violations: result.violations };
+  const pending = Object.freeze({ line: result.line, factId: result.factId, softFlags: result.softFlags });
+  PENDING.add(pending);
+  return { ok: true, pending: pending as unknown as PendingLine };
+}
+
+/**
+ * Makes a checked segment speakable. A segment with soft flags is released only
+ * when the caller says a second reader cleared it: with no reader, rules are strict.
+ */
+export function releaseLive(pending: PendingLine, options: { readerCleared: boolean }): GatedReply {
+  if (!PENDING.has(pending)) throw new Error("Only a segment checked by checkLiveSegment can be released.");
+  if (pending.softFlags.length > 0 && !options.readerCleared) throw new Error("This segment needs a second reader before it can be spoken.");
+  return mint([pending.line]);
+}
+
+/** The fixed lines that close a live reply: the promise for a gap, and the draft note. Words come only from the rulebook. */
+export function sealLiveTail(spoken: readonly GatedReply[], options: SealOptions & { readonly declared: GapNote | null }): GatedReply | null {
+  for (const part of spoken) assertGated(part);
+  const lines: SpokenLine[] = [];
+  if (options.declared) lines.push(promiseLine(options, options.declared.kind));
+  if (spoken.some((part) => part.lines.some((line) => line.kind === "claim" && line.draft))) lines.push({ kind: "notice", text: options.rulebook.lines.draftNote });
+  return lines.length > 0 ? mint(lines) : null;
+}
+
+/** Joins the parts of a live reply that were actually voiced into one reply, for transcripts and history. */
+export function joinLive(parts: readonly GatedReply[]): GatedReply {
+  for (const part of parts) assertGated(part);
+  return mint(parts.flatMap((part) => part.lines));
 }
 
 // ── Sealing: fixed lines are added here, never by the model (ADR-004) ────
